@@ -23,6 +23,8 @@ export const DEFAULT_SETTINGS = {
   lyricsRotateBg: false,
   // Vídeo en el fondo de la pantalla de letras en vez de la portada.
   lyricsVideoBg: false,
+  // La letra se puede ocultar para dejar solo el vídeo/portada de fondo.
+  lyricsVisible: true,
   lyricsFontSize: "medium",
   lyricsScrollResume: 3,
   showProgressTime: true,

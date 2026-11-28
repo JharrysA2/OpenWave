@@ -6,6 +6,15 @@ proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/spec/v2.0.
 
 ## [Unreleased]
 
+### Añadido
+
+- **Opción «Letra visible» en la pantalla de Letras.** Permite ocultar el texto sin quitar el videoclip ni la portada de fondo. Se controla con el botón de ojo junto a ⋮, desde ⋮ → Apariencia y desde Ajustes → Apariencia → Letras; el ajuste se guarda entre sesiones y por defecto está activo. Al ocultarla, el panel conserva su tamaño (el vídeo no se recoloca) y el auto-scroll se pausa hasta volver a mostrarla.
+
+### Corregido
+
+- **Las descargas usan las cookies y la mejor fuente de audio.** yt-dlp sube a 2026.11.23. El cliente `android` ya no recibe los formatos de audio y yt-dlp lo descarta cuando hay cookies; ahora se intenta primero `bestaudio` con `cookies.txt` y los clientes por defecto, luego sin sesión, cookies del navegador, `android` y el itag 18 como último recurso. Se habilitan todos los runtimes de JS y el JSON de cada descarga guarda `sourceFormat` y `sourceAbr`.
+- **`nodejs` como dependencia opcional** del paquete Arch para resolver los retos de YouTube y bajar por encima del itag 18.
+
 ## [1.3.2] - 2026-11-19
 
 ### Corregido

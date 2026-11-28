@@ -31,6 +31,8 @@ import {
   Image,
   Lock,
   LockOpen,
+  Eye,
+  EyeSlash,
   Moon,
   Sun,
   PaintBrush,
@@ -82,6 +84,8 @@ export const Ic = {
     </svg>
   ),
   gear: <Gear size={18} weight="fill" />,
+  eye: (s = 18) => <Eye size={s} weight="fill" />,
+  eyeSlash: (s = 18) => <EyeSlash size={s} weight="fill" />,
   paintBrush: <PaintBrush size={18} weight="fill" />,
   eyedropper: <Eyedropper size={18} weight="fill" />,
   edit: <PencilSimple size={17} weight="fill" />,

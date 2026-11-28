@@ -550,6 +550,7 @@ export const PlayerBar = memo(function PlayerBar({
                 key={i}
                 onClick={btn.onClick}
                 aria-label={btn.title}
+                title={btn.title}
                 style={{
                   width: "36px",
                   height: "36px",
@@ -657,6 +658,7 @@ export const PlayerBar = memo(function PlayerBar({
                 key={i}
                 onClick={btn.onClick}
                 aria-label={btn.title}
+                title={btn.title}
                 style={{
                   width: "36px",
                   height: "36px",

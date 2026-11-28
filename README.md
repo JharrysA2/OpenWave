@@ -4,7 +4,7 @@ App de música para PC usando **Tauri + React + FastAPI + ytmusicapi**.
 
 - ✅ Streaming desde YouTube Music con **crossfade estilo Spotify** (fade simultáneo A→B)
 - ✅ **Cola inteligente** (rellenada desde resultados y relacionados, con feedback de reproducción)
-- ✅ **Letras sincronizadas** estilo karaoke (LRCLib + YTMusic + Genius)
+- ✅ **Letras sincronizadas** estilo karaoke (LRCLib + YTMusic + Genius), con opción de ocultarlas sobre el vídeo de fondo
 - ✅ **Temas dinámicos** — colores extraídos de la portada del álbum
 - ✅ Vistas de **Álbum, Artista y Playlist**, historial y likes
 - ✅ Descarga offline con yt-dlp

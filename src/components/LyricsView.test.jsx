@@ -33,6 +33,8 @@ vi.mock("../icons/Icons", () => ({
     mic: () => <span data-testid="icon-mic">🎤</span>,
     lock: (s) => <span data-testid="icon-lock">🔒</span>,
     unlock: (s) => <span data-testid="icon-unlock">🔓</span>,
+    eye: (s) => <span data-testid="icon-eye">👁</span>,
+    eyeSlash: (s) => <span data-testid="icon-eye-slash">🙈</span>,
   },
 }));
 
@@ -1905,5 +1907,108 @@ describe("LyricsView — vídeo de fondo", () => {
     expect(screen.getByTestId("lyrics-panel").style.backdropFilter ?? "").toBe("");
     expect(screen.getByTitle("Cerrar letras").style.backdropFilter ?? "").toBe("");
     expect(screen.getByTitle("Configuración de letras").style.backdropFilter ?? "").toBe("");
+  });
+});
+
+// Letra visible (ocultar el texto sobre el vídeo/portada)
+
+describe("LyricsView — letra visible", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    Element.prototype.scrollIntoView.mockClear();
+    mockApiGet.mockImplementation((path) => {
+      if (path.startsWith("/lyrics/")) {
+        return Promise.resolve({
+          lyrics: ["[00:01.00]Linea uno", "[00:05.00]Linea dos"],
+          source: "test",
+        });
+      }
+      if (path.startsWith("/queue/")) return Promise.resolve({ tracks: [] });
+      return Promise.resolve({});
+    });
+  });
+
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  it("por defecto se ve y el ojo la oculta y la vuelve a mostrar", async () => {
+    renderLyrics({ progressRef: { current: 1.5 } });
+    await screen.findByText("Linea uno");
+
+    expect(screen.getByTestId("lyrics-scroll").style.visibility).toBe("visible");
+    const eye = screen.getByTestId("lyrics-visible-toggle");
+    expect(eye).toHaveAttribute("title", "Ocultar letra");
+
+    fireEvent.click(eye);
+
+    const guardado = JSON.parse(localStorage.getItem(SW_SETTINGS_KEY) || "{}");
+    expect(guardado.lyricsVisible).toBe(false);
+    await waitFor(() =>
+      expect(screen.getByTestId("lyrics-scroll").style.visibility).toBe("hidden"),
+    );
+    expect(screen.getByTestId("lyrics-scroll")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByTestId("lyrics-visible-toggle")).toHaveAttribute("title", "Mostrar letra");
+
+    fireEvent.click(screen.getByTestId("lyrics-visible-toggle"));
+    await waitFor(() =>
+      expect(screen.getByTestId("lyrics-scroll").style.visibility).toBe("visible"),
+    );
+  });
+
+  it("el switch del modal cambia el ajuste mientras el modal sigue usable", async () => {
+    renderLyrics({ progressRef: { current: 1.5 } });
+    await screen.findByText("Linea uno");
+
+    fireEvent.click(screen.getByTitle("Configuración de letras"));
+    fireEvent.click(await screen.findByText("Apariencia"));
+    const toggle = await screen.findByRole("switch", { name: "Letra visible" });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.click(toggle);
+
+    expect(JSON.parse(localStorage.getItem(SW_SETTINGS_KEY) || "{}").lyricsVisible).toBe(false);
+    await waitFor(() =>
+      expect(screen.getByTestId("lyrics-scroll").style.visibility).toBe("hidden"),
+    );
+    // El modal sigue montado y se puede volver a activar.
+    expect(screen.getByRole("switch", { name: "Letra visible" })).toBeInTheDocument();
+  });
+
+  it("con vídeo de fondo activo, ocultar la letra no quita el vídeo", async () => {
+    localStorage.setItem(SW_SETTINGS_KEY, JSON.stringify({ lyricsVideoBg: true }));
+    mockApiGet.mockImplementation((path) => {
+      if (path.startsWith("/lyrics/")) {
+        return Promise.resolve({ lyrics: ["[00:01.00]Linea uno"], source: "test" });
+      }
+      if (path.startsWith("/queue/")) return Promise.resolve({ tracks: [] });
+      if (path.startsWith("/video/status/")) {
+        return Promise.resolve({ prepared: true });
+      }
+      return Promise.resolve({});
+    });
+
+    renderLyrics();
+    await screen.findByTestId("lyrics-video");
+
+    fireEvent.click(screen.getByTestId("lyrics-visible-toggle"));
+
+    expect(screen.getByTestId("lyrics-video")).toBeInTheDocument();
+    expect(screen.getByTestId("lyrics-scroll").style.visibility).toBe("hidden");
+  });
+
+  it("pausa el auto-scroll con la letra oculta y lo reanuda al mostrarla", async () => {
+    localStorage.setItem(SW_SETTINGS_KEY, JSON.stringify({ lyricsVisible: false }));
+    Element.prototype.scrollIntoView.mockClear();
+
+    renderLyrics({ progressRef: { current: 1.5 } });
+    await screen.findByTestId("lyric-line-0");
+
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("lyrics-visible-toggle"));
+
+    await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled());
   });
 });

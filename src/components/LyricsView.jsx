@@ -1250,6 +1250,22 @@ function LyricsSettingsModal({
             </div>
             <div style={rowStyle}>
               <div>
+                <div style={labelStyle}>Letra visible</div>
+                <div style={descStyle}>Oculta el texto y deja el fondo o el vídeo</div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.lyricsVisible !== false}
+                aria-label="Letra visible"
+                onClick={() => updateSetting("lyricsVisible", settings.lyricsVisible === false)}
+                style={toggleStyle(settings.lyricsVisible !== false)}
+              >
+                <div style={toggleKnob(settings.lyricsVisible !== false)} />
+              </button>
+            </div>
+            <div style={rowStyle}>
+              <div>
                 <div style={labelStyle}>Tamaño</div>
                 <div style={descStyle}>
                   {FONT_SIZES.find((s) => s.key === settings.lyricsFontSize)?.px || "36px"}
@@ -1451,6 +1467,7 @@ export function LyricsView({
   topOffset = 32,
 }) {
   const { settings, updateSetting } = useSettings();
+  const lyricsVisible = settings.lyricsVisible !== false;
   const { visible, solidOn, sleeping } = usePerformance();
   const [lyrics, setLyrics] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -2111,6 +2128,12 @@ export function LyricsView({
 
   useEffect(() => {
     if (!isSynced || !Array.isArray(lyrics) || lyrics.length === 0) return;
+    if (!lyricsVisible) {
+      // Con la letra oculta no hay nada que centrar. Se invalida la última
+      // línea para que al volver a mostrarla se recolte en la activa.
+      lastScrolledLineRef.current = -1;
+      return;
+    }
     if (!autoScroll || currentLine < 0 || !lyricsContainerRef.current) return;
     if (currentLine === lastScrolledLineRef.current) return;
 
@@ -2137,7 +2160,7 @@ export function LyricsView({
     }
     scrollLatchRef.current = performance.now();
     el.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [currentLine, lyrics, isSynced, autoScroll]);
+  }, [currentLine, lyrics, isSynced, autoScroll, lyricsVisible]);
 
   // Reset scroll timer when user scrolls manually
 
@@ -2631,6 +2654,25 @@ export function LyricsView({
           gap: "10px",
         }}
       >
+        {/* Ojo — oculta/muestra la letra sin abrir el modal */}
+        <button
+          onClick={() => updateSetting("lyricsVisible", !lyricsVisible)}
+          title={lyricsVisible ? "Ocultar letra" : "Mostrar letra"}
+          aria-label={lyricsVisible ? "Ocultar letra" : "Mostrar letra"}
+          aria-pressed={!lyricsVisible}
+          data-testid="lyrics-visible-toggle"
+          style={btnGlass}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.background = `color-mix(in srgb, ${accentColor} 22%, transparent)`;
+            e.currentTarget.style.color = COLORS.textPrimary;
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.background = "rgba(255,255,255,.08)";
+            e.currentTarget.style.color = COLORS.settingsIcon;
+          }}
+        >
+          {lyricsVisible ? Ic.eyeSlash(18) : Ic.eye(18)}
+        </button>
         {/* 3-dots — abre/cierra modal de configuración de letras */}
         <button
           onClick={() => setShowLyricsSettings((v) => !v)}
@@ -3056,6 +3098,8 @@ export function LyricsView({
       <div
         ref={lyricsContainerRef}
         data-testid="lyrics-scroll"
+        aria-hidden={!lyricsVisible}
+        inert={!lyricsVisible ? "" : undefined}
         onScroll={handleManualScroll}
         style={{
           flex: 1,
@@ -3064,6 +3108,9 @@ export function LyricsView({
           display: "flex",
           justifyContent: textAlign === "center" ? "center" : "flex-start",
           zIndex: 1,
+          // Se oculta sin desmontar: el panel conserva su caja (areaVideo no
+          // se recoloca) y el fondo/vídeo queda limpio.
+          visibility: lyricsVisible ? "visible" : "hidden",
           // El «glide» del auto-scroll (`scrollIntoView` suave al cambiar de
           // línea) medía ~9 pts por pico cuando el scroller no era una capa
           // propia: cada fotograma del desplazamiento re-rasterizaba el texto
@@ -3071,7 +3118,7 @@ export function LyricsView({
           // compositor desplaza la capa ya rasterizada y no se repinta nada
           // mientras dura el desplazamiento—. No cambia ni un píxel: el
           // karaoke sigue repintando sus propias teselas cuando cambia.
-          willChange: "scroll-position",
+          willChange: lyricsVisible ? "scroll-position" : "auto",
           // Las letras sincronizadas no deben poder seleccionarse: al
           //    mantener el clic y arrastrar salía el subrayado azul.
           userSelect: "none",

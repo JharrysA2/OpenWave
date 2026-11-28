@@ -273,6 +273,19 @@ export function PageApariencia({ neonColor, section = "all" }) {
               }
             />
             <SettingRow
+              icon={Ic.eye(18)}
+              label={t.lyricsVisible}
+              desc={t.lyricsVisibleDesc}
+              right={
+                <SettingsToggle
+                  value={settings.lyricsVisible !== false}
+                  onChange={(v) => updateSetting("lyricsVisible", v)}
+                  accent={accent}
+                  aria-label={t.lyricsVisible}
+                />
+              }
+            />
+            <SettingRow
               icon={Ic.music}
               label={t.lyricsAnimate}
               desc={t.lyricsAnimateDesc}

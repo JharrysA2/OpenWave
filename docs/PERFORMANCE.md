@@ -1539,6 +1539,24 @@ puerto libre para el siguiente arranque.
   el backend: una reapertura inmediata arranca en vez de enfocar una ventana
   que ya no existe.
 
+## 13. Letras «Profundidad» (3D, opt-in, 2026-11-27)
+
+Estilo alternativo al scroller clásico. La línea activa se queda al frente y
+las anteriores se colocan en un arco con `perspective`, `translate3d`,
+`rotateX`, escala y opacidad; no es un motor 3D ni duplica el vídeo.
+
+- **Sin rAF**: los cambios de línea son transiciones CSS de 650–720 ms. El
+  karaoke sigue usando su reloj actual.
+- **Límite de 5 líneas anteriores**; el resto no se monta. El blur del canto
+  se limita a 2,2 px y solo en las líneas anteriores.
+- **Sin blur del fondo**: la niebla es un `radial-gradient`; el vídeo/portada
+  se queda tal cual.
+- `prefers-reduced-motion` desactiva entrada, deriva, blur y transiciones; el
+  estilo Lista sigue disponible.
+- **Medición pendiente** en la iGPU: reposo, reproducción con vídeo, cambio de
+  línea y resize. Hasta tener la cifra, el estilo queda opt-in y no se activa
+  por defecto.
+
 ## Regla de oro
 
 Todo estilo con impacto potencial en GPU/CPU (backdrop-filter nuevo,

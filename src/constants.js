@@ -25,6 +25,8 @@ export const DEFAULT_SETTINGS = {
   lyricsVideoBg: false,
   // La letra se puede ocultar para dejar solo el vídeo/portada de fondo.
   lyricsVisible: true,
+  // "list" = scroller clásico; "depth" = escenario 3D con la línea activa al frente.
+  lyricsStyle: "list",
   lyricsFontSize: "medium",
   lyricsScrollResume: 3,
   showProgressTime: true,

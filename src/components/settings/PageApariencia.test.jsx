@@ -33,4 +33,16 @@ describe("PageApariencia — letra visible", () => {
       "false",
     );
   });
+
+  it("el selector Estilo guarda lyricsStyle", () => {
+    render(
+      <SettingsProvider>
+        <PageApariencia section="lyrics" neonColor="#a78bfa" />
+      </SettingsProvider>,
+    );
+
+    fireEvent.click(screen.getByText("Profundidad"));
+
+    expect(JSON.parse(localStorage.getItem(SW_SETTINGS_KEY) || "{}").lyricsStyle).toBe("depth");
+  });
 });

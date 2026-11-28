@@ -87,6 +87,29 @@
           transform: translate(-50%, -50%) rotate(360deg);
         }
       }
+      /* Entrada del estilo «Profundidad»: la línea activa llega desde el
+         frente con un desenfoque suave (humo) y se asienta en el centro. */
+      @keyframes ow-depth-in {
+        from {
+          opacity: 0;
+          transform: translate3d(0, 22px, 80px) rotateX(-5deg) scale(1.08);
+          filter: blur(4px);
+        }
+        to {
+          opacity: 1;
+          transform: translate3d(0, 0, 0) rotateX(0) scale(1);
+          filter: blur(0);
+        }
+      }
+      @keyframes ow-depth-drift {
+        0%,
+        100% {
+          transform: translateY(0);
+        }
+        50% {
+          transform: translateY(-6px);
+        }
+      }
       /* Apple Design: reduced motion = gentle cross-fades, not instant cuts */
       @media (prefers-reduced-motion: reduce) {
         *,
@@ -106,6 +129,14 @@
             opacity: 1;
             transform: none;
           }
+        }
+        /* Profundidad: sin deriva, entrada ni blur; las líneas quedan
+           colocadas en su arco para que se lean igual. */
+        .ow-depth-line,
+        .ow-depth-drift {
+          animation: none !important;
+          transition: none !important;
+          filter: none !important;
         }
       }
       /* Apple Design: reduced transparency = solid backgrounds */

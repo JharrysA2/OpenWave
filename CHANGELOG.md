@@ -9,7 +9,7 @@ proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/spec/v2.0.
 ### Añadido
 
 - **Opción «Letra visible» en la pantalla de Letras.** Permite ocultar el texto sin quitar el videoclip ni la portada de fondo. Se controla con el botón de ojo junto a ⋮, desde ⋮ → Apariencia y desde Ajustes → Apariencia → Letras; el ajuste se guarda entre sesiones y por defecto está activo. Al ocultarla, el panel conserva su tamaño (el vídeo no se recoloca) y el auto-scroll se pausa hasta volver a mostrarla.
-- **Estilo «Profundidad» para las letras.** La línea activa aparece al frente y las anteriores se van hacia atrás en un arco 3D, más pequeñas, inclinadas hacia dentro y con un desvanecido suave tipo humo. La entrada de cada línea es una transición CSS; no hay animación por frame. Se elige en ⋮ → Apariencia → Estilo y en Ajustes → Apariencia → Letras. Funciona sobre el vídeo o la portada y respeta «reducir movimiento».
+- **Estilo «Profundidad» para las letras.** Cada línea aparece grande en un lado de la pantalla, alternando izquierda/derecha y arriba/abajo, con una inclinación 3D leve y entrada de humo. Al pasar a la siguiente, la anterior cae hacia el centro, se aleja en profundidad, se inclina y se difumina hasta desaparecer en un pozo oscuro, como si un agujero negro se la tragara. Solo usa animaciones y transiciones CSS; no hay animación por frame. Se elige en ⋮ → Apariencia → Estilo y en Ajustes → Apariencia → Letras. Funciona sobre el vídeo o la portada y respeta «reducir movimiento».
 
 ### Corregido
 

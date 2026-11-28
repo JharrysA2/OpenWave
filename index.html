@@ -87,27 +87,47 @@
           transform: translate(-50%, -50%) rotate(360deg);
         }
       }
-      /* Entrada del estilo «Profundidad»: la línea activa llega desde el
-         frente con un desenfoque suave (humo) y se asienta en el centro. */
-      @keyframes ow-depth-in {
-        from {
+      /* Entrada del estilo «Profundidad»: la línea activa aparece en su lado
+         con un pop corto y un desenfoque suave tipo humo. */
+      @keyframes ow-depth-line-in {
+        0% {
           opacity: 0;
-          transform: translate3d(0, 22px, 80px) rotateX(-5deg) scale(1.08);
-          filter: blur(4px);
+          transform: translate3d(0, 16px, 0) scale(0.9);
+          filter: blur(6px);
         }
-        to {
+        55% {
           opacity: 1;
-          transform: translate3d(0, 0, 0) rotateX(0) scale(1);
+          transform: translate3d(0, -2px, 0) scale(1.035);
+          filter: blur(0);
+        }
+        100% {
+          opacity: 1;
+          transform: translate3d(0, 0, 0) scale(1);
           filter: blur(0);
         }
       }
-      @keyframes ow-depth-drift {
-        0%,
-        100% {
-          transform: translateY(0);
+      /* La línea que deja de estar activa cae hacia el centro y se aleja en
+         Z hasta desaparecer en el agujero. Arranca desde las variables de su
+         sitio/tilt reales para que no haya salto al empezar. */
+      @keyframes ow-depth-fall {
+        0% {
+          opacity: 1;
+          transform: translate3d(0, 0, 0) rotateX(var(--ow-fall-rx)) rotateY(var(--ow-fall-ry0))
+            rotateZ(var(--ow-fall-rz0)) scale(1);
+          filter: blur(0);
         }
-        50% {
-          transform: translateY(-6px);
+        20% {
+          opacity: 0.86;
+        }
+        60% {
+          opacity: 0.34;
+          filter: blur(1.5px);
+        }
+        100% {
+          opacity: 0;
+          transform: translate3d(var(--ow-fall-x), var(--ow-fall-y), -820px) rotateX(-6deg)
+            rotateY(var(--ow-fall-ry1)) rotateZ(var(--ow-fall-rz1)) scale(0.48);
+          filter: blur(3px);
         }
       }
       /* Apple Design: reduced motion = gentle cross-fades, not instant cuts */
@@ -130,12 +150,17 @@
             transform: none;
           }
         }
-        /* Profundidad: sin deriva, entrada ni blur; las líneas quedan
-           colocadas en su arco para que se lean igual. */
-        .ow-depth-line,
-        .ow-depth-drift {
+        /* Profundidad: sin entrada, caída, transición ni blur; la línea
+           activa queda quieta en su sitio y las anteriores ya dentro del
+           agujero, para que se lean igual. */
+        .ow-depth-anchor,
+        .ow-depth-motion,
+        .ow-depth-text {
           animation: none !important;
           transition: none !important;
+        }
+        .ow-depth-motion,
+        .ow-depth-text {
           filter: none !important;
         }
       }

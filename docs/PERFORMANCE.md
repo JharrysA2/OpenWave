@@ -1541,18 +1541,20 @@ puerto libre para el siguiente arranque.
 
 ## 13. Letras «Profundidad» (3D, opt-in, 2026-11-27)
 
-Estilo alternativo al scroller clásico. La línea activa se queda al frente y
-las anteriores se colocan en un arco con `perspective`, `translate3d`,
-`rotateX`, escala y opacidad; no es un motor 3D ni duplica el vídeo.
+Estilo alternativo al scroller clásico. La línea activa aparece grande en un
+lateral; al cambiar de línea, la anterior cae hacia el centro con
+`perspective`, `translate3d`, `rotateX/Y/Z`, escala y opacidad; no es un motor
+3D ni duplica el vídeo.
 
-- **Sin rAF**: los cambios de línea son transiciones CSS de 650–720 ms. El
+- **Sin rAF**: entrada de 700 ms y caída de 2,4 s son animaciones CSS. El
   karaoke sigue usando su reloj actual.
-- **Límite de 5 líneas anteriores**; el resto no se monta. El blur del canto
-  se limita a 2,2 px y solo en las líneas anteriores.
-- **Sin blur del fondo**: la niebla es un `radial-gradient`; el vídeo/portada
-  se queda tal cual.
-- `prefers-reduced-motion` desactiva entrada, deriva, blur y transiciones; el
-  estilo Lista sigue disponible.
+- **Solo activa + hasta 5 líneas en caída**; las líneas anteriores que ya
+  estaban atrás al abrir la pantalla no se pintan. El blur se limita a 3 px y
+  solo al final de la caída.
+- **Sin blur del fondo**: el pozo y la viñeta son `radial-gradient`; el
+  vídeo/portada se queda tal cual.
+- `prefers-reduced-motion` desactiva entrada, caída, blur y transiciones; queda
+  la línea activa y el estilo Lista sigue disponible.
 - **Medición pendiente** en la iGPU: reposo, reproducción con vídeo, cambio de
   línea y resize. Hasta tener la cifra, el estilo queda opt-in y no se activa
   por defecto.

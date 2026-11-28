@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { DepthLyricsStage } from "./DepthLyricsStage";
 
 const LYRICS = [
@@ -40,30 +40,76 @@ afterEach(() => {
 });
 
 describe("DepthLyricsStage — estilo Profundidad", () => {
-  it("coloca la activa al frente y las anteriores en un arco 3D", () => {
+  it("la activa aparece grande, al frente y en un lado", () => {
     renderStage();
     const stage = screen.getByTestId("lyrics-depth-stage");
-    expect(stage.style.perspective).toBe("1100px");
+    expect(stage.style.perspective).toBe("1150px");
 
     const active = screen.getByTestId("depth-line-2");
     expect(active).toHaveTextContent("Linea tres");
-    expect(active.style.transform).toContain("translate3d(0px, 0.00px, 0.00px)");
-    expect(active.style.transform).toContain("rotateX(0.00deg)");
+    expect(active.style.transform).toContain("translate3d(0.00%");
     expect(active.style.transform).toContain("scale(1.000)");
     expect(active.style.opacity).toBe("1");
-    expect(active.style.filter).toBe("blur(0.00px)");
-    expect(active.style.animation).toContain("ow-depth-in");
+    expect(active.style.filter).toBe("none");
+    expect(active.style.animation).toBe("none");
 
+    const text = screen.getByTestId("depth-text-2");
+    expect(text.style.fontSize).toBe("63px");
+    expect(text.style.animation).toContain("ow-depth-line-in");
+
+    // Índice par → izquierda/arriba; el anterior (impar) → derecha/abajo.
+    // Nunca comparten lado ni banda, así no se apilan en el centro.
+    const activeAnchor = screen.getByTestId("depth-anchor-2");
+    const previousAnchor = screen.getByTestId("depth-anchor-1");
+    expect(activeAnchor).toHaveAttribute("data-side", "left");
+    expect(previousAnchor).toHaveAttribute("data-side", "right");
+    expect(parseFloat(activeAnchor.style.top)).toBeLessThan(45);
+    expect(parseFloat(previousAnchor.style.top)).toBeGreaterThan(55);
+  });
+
+  it("las anteriores caen hacia el centro y se alejan en Z", () => {
+    renderStage();
     const previous = screen.getByTestId("depth-line-1");
-    expect(previous.style.transform).toContain("rotateX(10.00deg)");
-    expect(previous.style.transform).toContain("translate3d(0px, -62.5");
-    expect(previous.style.opacity).toBe("0.83");
-    expect(previous.style.filter).toBe("blur(0.45px)");
+    expect(previous).toHaveTextContent("Linea dos");
+    expect(previous.style.transform).toMatch(/translate3d\(-/);
+    expect(previous.style.transform).toContain("rotateY(");
+    expect(previous.style.transform).toMatch(/translate3d\([^)]*px, [^)]*-[0-9.]+px\)/);
+    expect(previous.style.opacity).toBe("0");
+    expect(previous.style.filter).toBe("none");
     expect(previous.style.animation).toBe("none");
-    expect(previous).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByTestId("depth-anchor-1").style.visibility).toBe("hidden");
 
-    // Con active=2 aún caben las dos anteriores (0 y 1).
-    expect(screen.getByTestId("depth-line-0")).toBeInTheDocument();
+    const text = screen.getByTestId("depth-text-1");
+    expect(text.style.fontSize).toBe("39.6px");
+    expect(text.style.animation).toBe("none");
+    expect(previous).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("al cambiar de línea la anterior se traga en el agujero", () => {
+    const { rerender } = renderStage({ currentLine: 2 });
+    rerender(
+      <DepthLyricsStage
+        lyrics={LYRICS}
+        currentLine={3}
+        wordIdx={-1}
+        lyricsFontSize="36px"
+        accentColor="#a78bfa"
+        animate={false}
+        clickSeek
+        onLineClick={() => {}}
+      />,
+    );
+
+    const falling = screen.getByTestId("depth-line-2");
+    expect(falling.style.animation).toContain("ow-depth-fall");
+    expect(falling.style.getPropertyValue("--ow-fall-x")).not.toBe("");
+    expect(falling.style.getPropertyValue("--ow-fall-y")).not.toBe("");
+    expect(screen.getByTestId("depth-anchor-2").style.visibility).toBe("visible");
+    expect(screen.getByTestId("depth-text-2").style.fontSize).toBe("63px");
+
+    // La nueva activa entra en el lado contrario y con su animación de humo.
+    expect(screen.getByTestId("depth-anchor-3")).toHaveAttribute("data-side", "right");
+    expect(screen.getByTestId("depth-text-3").style.animation).toContain("ow-depth-line-in");
   });
 
   it("no pinta más atrás del límite de cinco anteriores", () => {
@@ -73,24 +119,38 @@ describe("DepthLyricsStage — estilo Profundidad", () => {
     expect(screen.getByTestId("depth-line-6")).toBeInTheDocument();
   });
 
-  it("la activa se monta más grande y con karaoke cuando toca", () => {
+  it("cada línea conserva su sitio entre renders (ancla estable)", () => {
+    const { unmount } = renderStage({ currentLine: 2 });
+    const first = screen.getByTestId("depth-anchor-2");
+    const top = first.style.top;
+    const left = first.style.left;
+    const text = screen.getByTestId("depth-line-1").style.transform;
+    unmount();
+
+    renderStage({ currentLine: 2 });
+    const second = screen.getByTestId("depth-anchor-2");
+    expect(second.style.top).toBe(top);
+    expect(second.style.left).toBe(left);
+    expect(screen.getByTestId("depth-line-1").style.transform).toBe(text);
+  });
+
+  it("la activa se monta con karaoke cuando toca", () => {
     renderStage({ wordIdx: 1, animate: true });
-    const active = screen.getByTestId("depth-line-2");
-    expect(active.style.fontSize).toBe("42.5px");
+    const active = screen.getByTestId("depth-text-2");
     expect(active.textContent).toBe("Linea tres");
     expect(active.querySelectorAll("span").length).toBeGreaterThan(0);
   });
 
-  it("clic en una línea visible pide el seek", () => {
+  it("clic en la línea activa pide el seek", () => {
     const onLineClick = vi.fn();
     renderStage({ onLineClick });
     fireEvent.click(screen.getByTestId("depth-line-1"));
-    expect(onLineClick).toHaveBeenCalledWith(5);
+    expect(onLineClick).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("depth-line-2"));
     expect(onLineClick).toHaveBeenCalledWith(9);
   });
 
-  it("respeta reduced motion: sin animación, transición ni blur", async () => {
+  it("respeta reduced motion: sin entrada, caída, transición ni blur", () => {
     vi.stubGlobal(
       "matchMedia",
       vi.fn(() => ({
@@ -99,11 +159,23 @@ describe("DepthLyricsStage — estilo Profundidad", () => {
         removeEventListener: () => {},
       })),
     );
-    renderStage();
-    const active = screen.getByTestId("depth-line-2");
-    const previous = screen.getByTestId("depth-line-1");
-    await waitFor(() => expect(active.style.animation).toBe("none"));
-    expect(active.style.transition).toBe("none");
-    expect(previous.style.filter).toBe("blur(0.00px)");
+    const { rerender } = renderStage({ currentLine: 2 });
+    expect(screen.getByTestId("depth-text-2").style.animation).toBe("none");
+    expect(screen.getByTestId("depth-line-2").style.transition).toBe("none");
+    expect(screen.getByTestId("depth-line-1").style.filter).toBe("none");
+
+    rerender(
+      <DepthLyricsStage
+        lyrics={LYRICS}
+        currentLine={3}
+        wordIdx={-1}
+        lyricsFontSize="36px"
+        accentColor="#a78bfa"
+        animate={false}
+        clickSeek
+        onLineClick={() => {}}
+      />,
+    );
+    expect(screen.getByTestId("depth-line-2").style.animation).toBe("none");
   });
 });

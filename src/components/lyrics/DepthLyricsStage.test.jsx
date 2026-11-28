@@ -43,12 +43,18 @@ describe("DepthLyricsStage — estilo Profundidad", () => {
   it("la activa aparece grande, al frente y en un lado", () => {
     renderStage();
     const stage = screen.getByTestId("lyrics-depth-stage");
-    expect(stage.style.perspective).toBe("1150px");
+    expect(stage.style.perspective).toBe("800px");
+    // `overflow:hidden` aquí aplanaba el contexto 3D; el recorte lo hace el
+    // contenedor de letras.
+    expect(stage.style.overflow).not.toBe("hidden");
 
     const active = screen.getByTestId("depth-line-2");
     expect(active).toHaveTextContent("Linea tres");
     expect(active.style.transform).toContain("translate3d(0.00%");
     expect(active.style.transform).toContain("scale(1.000)");
+    // La línea izquierda gira su borde derecho (el del centro) hacia atrás.
+    expect(active.style.transform).toContain("rotateY(");
+    expect(active.style.transform).not.toContain("rotateY(-");
     expect(active.style.opacity).toBe("1");
     expect(active.style.filter).toBe("none");
     expect(active.style.animation).toBe("none");
@@ -110,6 +116,12 @@ describe("DepthLyricsStage — estilo Profundidad", () => {
     // La nueva activa entra en el lado contrario y con su animación de humo.
     expect(screen.getByTestId("depth-anchor-3")).toHaveAttribute("data-side", "right");
     expect(screen.getByTestId("depth-text-3").style.animation).toContain("ow-depth-line-in");
+  });
+
+  it("la línea derecha gira el borde izquierdo hacia el centro", () => {
+    renderStage({ currentLine: 3 });
+    const transform = screen.getByTestId("depth-line-3").style.transform;
+    expect(transform).toContain("rotateY(-");
   });
 
   it("no pinta más atrás del límite de cinco anteriores", () => {

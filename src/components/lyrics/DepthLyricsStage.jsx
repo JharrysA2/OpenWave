@@ -49,7 +49,7 @@ function useReducedMotion() {
   return reduced;
 }
 
-/** Tamaño del panel: el agujero y la caída se miden sobre su caja real. */
+/** Tamaño del panel: la caída se mide sobre su caja real. */
 function useStageSize(ref) {
   const [size, setSize] = useState({ width: 0, height: 0 });
 
@@ -98,7 +98,7 @@ function anchorFor(index, text) {
   const [az] = slots[h % slots.length];
   const mag = Math.min(26, Math.abs(az));
 
-  // Bandas altas/bajas alternas: la activa nunca queda justo sobre el pozo y
+  // Bandas altas/bajas alternas: la activa nunca queda justo sobre el centro y
   // la línea que cae viene de la banda contraria, así no se pisan.
   const high = side === "left";
   const top = high ? 30 + (((h >>> 16) % 100) / 100) * 8 : 62 + (((h >>> 16) % 100) / 100) * 8;
@@ -109,16 +109,16 @@ function anchorFor(index, text) {
     side,
     inset: 5 + (mag / 26) * 7 + (((h >>> 8) % 100) / 100) * 2 - 1,
     top,
-    tilt: 7 + (((h >>> 24) % 100) / 100) * 6,
-    roll: ((((h >>> 3) % 100) / 100) * 5 - 2.5) * 0.8,
-    pitch: ((((h >>> 11) % 100) / 100) * 3 - 1.5) * 0.8,
+    tilt: 18 + (((h >>> 24) % 100) / 100) * 8,
+    roll: (side === "left" ? 1 : -1) * (4 + (((h >>> 3) % 100) / 100) * 4),
+    pitch: 0,
   };
 }
 
 /**
  * Estilo «Profundidad» cinematográfico: cada línea aparece grande en un lado
  * aleatorio de la pantalla; al dejar de ser la activa cae hacia el centro y
- * se aleja en 3D hasta que el agujero se la traga. Solo usa animaciones y
+ * se aleja en 3D hasta desaparecer en el centro. Solo usa animaciones y
  * transiciones CSS; no hay rAF ni animación por fotograma.
  */
 export function DepthLyricsStage({
@@ -178,8 +178,7 @@ export function DepthLyricsStage({
       ) * 10,
     ) / 10;
   const stillPx = Math.round(basePx * 1.1 * 10) / 10;
-  const blockWidth = size.width > 0 ? Math.min(size.width * 0.6, 860) : 0;
-  const holePx = size.height > 0 ? Math.min(size.width * 0.46, 420, size.height * 0.62) : 420;
+  const blockWidth = size.width > 0 ? Math.min(size.width * 0.54, 760) : 0;
 
   return (
     <div
@@ -189,8 +188,10 @@ export function DepthLyricsStage({
       style={{
         position: "absolute",
         inset: 0,
-        overflow: "hidden",
-        perspective: "1150px",
+        // Sin overflow: el contenedor de letras ya recorta; `overflow:hidden`
+        // aquí forzaba a CSS a aplanar el contexto 3D y la perspectiva de las
+        // líneas se perdía.
+        perspective: "800px",
         perspectiveOrigin: "50% 50%",
         transformStyle: "preserve-3d",
         pointerEvents: "none",
@@ -206,25 +207,6 @@ export function DepthLyricsStage({
           pointerEvents: "none",
           background:
             "radial-gradient(ellipse at 50% 50%, transparent 16%, rgba(4,4,9,.16) 52%, rgba(4,4,9,.38) 86%, rgba(4,4,9,.52) 100%)",
-        }}
-      />
-
-      {/* Agujero: pozo oscuro con un aro tenue del color de acento. */}
-      <div
-        aria-hidden="true"
-        style={{
-          position: "absolute",
-          left: "50%",
-          top: "50%",
-          width: `${holePx.toFixed(1)}px`,
-          height: `${holePx.toFixed(1)}px`,
-          transform: "translate(-50%, -50%)",
-          borderRadius: "50%",
-          pointerEvents: "none",
-          background:
-            "radial-gradient(circle, rgba(2,2,7,.84) 0%, rgba(2,2,7,.62) 14%, rgba(2,2,7,.3) 32%, rgba(2,2,7,.1) 48%, transparent 66%)",
-          border: `1px solid ${accentColor}16`,
-          boxShadow: `0 0 90px 24px rgba(0,0,0,.24), inset 0 0 70px rgba(0,0,0,.5), 0 0 60px ${accentColor}12`,
         }}
       />
 
@@ -250,7 +232,7 @@ export function DepthLyricsStage({
         }
         const fallY = size.height > 0 ? (0.5 - a.top / 100) * size.height : 0;
 
-        const ryBase = (a.side === "left" ? -1 : 1) * a.tilt;
+        const ryBase = (a.side === "left" ? 1 : -1) * a.tilt;
         const rzBase = a.roll;
         const rxBase = a.pitch;
 
@@ -259,11 +241,11 @@ export function DepthLyricsStage({
         const stillX = fallX * p * 0.85;
         const stillY = fallY * p;
         const stillZ = -820 * Math.pow(p, 0.85);
-        const stillRy = (a.side === "left" ? -1 : 1) * (a.tilt + 18 * p);
+        const stillRy = (a.side === "left" ? 1 : -1) * (a.tilt + 14 * p);
         const stillRz = a.roll * (1 + p);
         const stillRx = a.pitch - 5 * p;
 
-        const fallRy = (a.side === "left" ? -1 : 1) * (a.tilt + 20);
+        const fallRy = (a.side === "left" ? 1 : -1) * (a.tilt + 12);
         const fallRz = a.roll + (a.side === "left" ? 7 : -7);
 
         return (
@@ -277,10 +259,10 @@ export function DepthLyricsStage({
               top: `${a.top.toFixed(2)}%`,
               left: a.side === "left" ? `${a.inset.toFixed(2)}%` : "auto",
               right: a.side === "right" ? `${a.inset.toFixed(2)}%` : "auto",
-              width: "min(60%, 860px)",
+              width: "min(54%, 760px)",
               transform: "translateY(-50%)",
               transformStyle: "preserve-3d",
-              textAlign: a.side === "left" ? "left" : "right",
+              textAlign: "center",
               visibility: isActive || isFalling ? "visible" : "hidden",
               pointerEvents: "none",
               zIndex: 30 - d,
@@ -313,7 +295,7 @@ export function DepthLyricsStage({
                   ? "none"
                   : "transform .9s cubic-bezier(.22,.61,.36,1), opacity .9s ease, filter .9s ease",
                 // Variables para la animación de caída: arranca exactamente
-                // en el sitio/tilt de la línea activa y termina en el pozo.
+                // en el sitio/tilt de la línea activa y termina en el centro.
                 "--ow-fall-x": `${fallX.toFixed(2)}%`,
                 "--ow-fall-y": `${fallY.toFixed(2)}px`,
                 "--ow-fall-ry0": `${ryBase.toFixed(2)}deg`,

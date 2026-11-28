@@ -1551,8 +1551,11 @@ lateral; al cambiar de línea, la anterior cae hacia el centro con
 - **Solo activa + hasta 5 líneas en caída**; las líneas anteriores que ya
   estaban atrás al abrir la pantalla no se pintan. El blur se limita a 3 px y
   solo al final de la caída.
-- **Sin blur del fondo**: el pozo y la viñeta son `radial-gradient`; el
-  vídeo/portada se queda tal cual.
+- **Sin blur del fondo**: la viñeta es un `radial-gradient`; el vídeo/portada
+  se queda tal cual.
+- **Vídeo al cambiar de estilo**: el `<video>` se recrea (`key` por
+  `lyricsStyle`) y el sincronizador lo recoloca en el segundo del audio. Evita
+  que WebKitGTK deje el pipeline congelado al recomponer la capa 3D.
 - `prefers-reduced-motion` desactiva entrada, caída, blur y transiciones; queda
   la línea activa y el estilo Lista sigue disponible.
 - **Medición pendiente** en la iGPU: reposo, reproducción con vídeo, cambio de

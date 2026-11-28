@@ -1754,7 +1754,7 @@ export function LyricsView({
       if (conEventos) eventosAudio.forEach((ev) => audio.removeEventListener(ev, aplicar));
       eventosVideo.forEach((ev) => video.removeEventListener(ev, aplicar));
     };
-  }, [open, videoState, audioRef, visible, overlayOpen]);
+  }, [open, videoState, audioRef, visible, overlayOpen, settings.lyricsStyle]);
 
   // Búsqueda de letras
   const [searchResults, setSearchResults] = useState(null);
@@ -2540,6 +2540,12 @@ export function LyricsView({
             no cuenta, y ahí se ve el fondo de la pantalla. */}
         {!solidOn && !sleeping && videoActivo && (
           <video
+            // Al cambiar de estilo se recrea el elemento: WebKitGTK puede
+            // dejar el pipeline de vídeo congelado al recomponer una capa 3D
+            // encima; el usuario lo recuperaba apagando y encendiendo el
+            // vídeo. Con la key nueva arranca limpio y el sincronizador lo
+            // recoloca en el segundo del audio.
+            key={settings.lyricsStyle || "list"}
             ref={videoRef}
             data-testid="lyrics-video"
             src={videoFileUrl(api.base, song?.videoId)}

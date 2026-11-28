@@ -1685,6 +1685,32 @@ describe("LyricsView — vídeo de fondo", () => {
     expect(mockApiPost).not.toHaveBeenCalled();
   });
 
+  it("recrea el vídeo al cambiar de estilo para no dejarlo congelado", async () => {
+    conAjuste();
+    mockApiGet.mockImplementation((path) => {
+      if (path.startsWith("/lyrics/")) {
+        return Promise.resolve({
+          lyrics: ["[00:01.00]Linea uno", "[00:05.00]Linea dos"],
+          source: "test",
+        });
+      }
+      if (path.startsWith("/video/status/")) return Promise.resolve({ prepared: true });
+      if (path.startsWith("/queue/")) return Promise.resolve({ tracks: [] });
+      return Promise.resolve({});
+    });
+
+    renderLyrics();
+    const first = await screen.findByTestId("lyrics-video");
+
+    fireEvent.click(screen.getByTitle("Configuración de letras"));
+    fireEvent.click(await screen.findByText("Apariencia"));
+    fireEvent.click(await screen.findByText("Profundidad"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("lyrics-video")).not.toBe(first);
+    });
+  });
+
   it("si la canción no tiene videoclip oficial deja la portada y lo avisa", async () => {
     conAjuste();
     mockApiGet.mockImplementation((path) => {

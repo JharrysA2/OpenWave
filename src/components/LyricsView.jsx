@@ -1475,6 +1475,10 @@ export function LyricsView({
   const [currentLine, setCurrentLine] = useState(-1);
   const [autoScroll, setAutoScroll] = useState(true);
   const [isSynced, setIsSynced] = useState(false);
+  // Skia 2.54.1 pierde un frame al montar el overlay si hay transiciones de
+  // opacidad dentro. Durante el primer montaje en Linux se apagan todas las
+  // transiciones internas; después vuelven el karaoke y las animaciones.
+  const [lyricsSettled, setLyricsSettled] = useState(false);
 
   const lyricsContainerRef = useRef(null);
   const [bgLoaded, setBgLoaded] = useState(false); // HD background loaded
@@ -1686,6 +1690,13 @@ export function LyricsView({
   // `true` mientras un overlay a pantalla completa tapa las letras: el vídeo
   // se pausa (deja de decodificar) y el karaoke se detiene mientras tanto.
   const overlayOpen = useOverlayActive();
+
+  useEffect(() => {
+    if (!open) return undefined;
+    setLyricsSettled(false);
+    const t = setTimeout(() => setLyricsSettled(true), 700);
+    return () => clearTimeout(t);
+  }, [open, song?.videoId]);
 
   // El `<audio>` es el transporte y el reloj de referencia; el vídeo lo sigue
   // y va siempre mudo. Solo se comparan los dos relojes, por eventos: un rAF
@@ -2498,6 +2509,8 @@ export function LyricsView({
 
   return (
     <div
+      data-testid="lyrics-view"
+      className={open && !lyricsSettled ? "ow-lyrics-mounting" : undefined}
       style={{
         position: "fixed",
         inset: 0,
@@ -2584,6 +2597,7 @@ export function LyricsView({
         {!solidOn && bgThumb && !sleeping && !videoActivo && (
           <div
             data-testid="lyrics-bg"
+            className="ow-lyrics-bg-fade"
             style={{
               position: "absolute",
               // «Girar el fondo» (lyricsRotateBg): capa cuadrada centrada

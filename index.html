@@ -380,6 +380,17 @@
       html.ow-linux [style*="fadeIn"] {
         animation: none !important;
       }
+      /* Primer montaje de Letras: sin fundidos internos (fondo, entrada de
+         línea) para que Skia no cuele un frame de la pantalla anterior. */
+      html.ow-linux .ow-lyrics-mounting * {
+        animation: none !important;
+        transition: none !important;
+      }
+      /* El fondo grande puede llegar después de los 700 ms: sin fundido de
+         opacidad en Linux, para que Skia no cuele la pantalla anterior. */
+      html.ow-linux .ow-lyrics-bg-fade {
+        transition: none !important;
+      }
       * {
         box-sizing: border-box;
         margin: 0;

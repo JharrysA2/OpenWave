@@ -1435,6 +1435,11 @@ describe("CSP con nonce — keyframes solo en index.html", () => {
     expect(html).toContain("@keyframes sw-bg-spin");
   });
 
+  it("Letras se monta sin transiciones internas los primeros 700 ms", () => {
+    renderLyrics();
+    expect(screen.getByTestId("lyrics-view").className).toContain("ow-lyrics-mounting");
+  });
+
   it("en Linux los overlays se montan sin animación de entrada (Skia)", () => {
     const html = readProjectFile("index.html");
     expect(html).toContain('html.ow-linux [style*="sw-fade-slide-up"]');

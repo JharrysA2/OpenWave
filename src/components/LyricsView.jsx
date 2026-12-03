@@ -2464,6 +2464,15 @@ export function LyricsView({
   // El vídeo ocupa la capa 1 (en vez de la portada) cuando está listo.
   const videoActivo = !solidOn && !sleeping && isVideoReady(videoState);
 
+  // En Linux el player bar pierde el blur mientras hay vídeo detrás: el
+  // compositor de WebKitGTK deja estelas al recomponer backdrop-filter sobre
+  // vídeo en movimiento. El CSS solo actúa con `html.ow-linux`.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle("lyrics-video-on", open && videoActivo);
+    return () => root.classList.remove("lyrics-video-on");
+  }, [open, videoActivo]);
+
   // Cristal local de los botones de arriba, que sí flotan sobre el clip (están
   // dentro del área de letras). El panel de portada y cola ya no lleva: queda
   // fuera del área del vídeo. Ver `videoActivo` y `encaje`.

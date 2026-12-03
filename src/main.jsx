@@ -25,6 +25,12 @@ window.addEventListener("unhandledrejection", (e) => {
   console.error("[OpenWave] Promesa rechazada sin catch:", e.reason);
 });
 
+// WebKitGTK (Linux) tiene regresiones propias de blur/backdrop-filter. La
+// clase permite aplicar fallbacks sin afectar a Windows/macOS.
+if (typeof navigator !== "undefined" && /Linux/i.test(navigator.userAgent || "")) {
+  document.documentElement.classList.add("ow-linux");
+}
+
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <App />

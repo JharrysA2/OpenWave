@@ -286,14 +286,12 @@ export function DepthLyricsStage({
                       2,
                     )}deg) scale(${stillScale.toFixed(3)})`,
                 opacity: isFalling ? undefined : stillOpacity,
-                filter: isFalling ? undefined : "none",
                 backfaceVisibility: "hidden",
                 cursor: clickSeek && isActive ? "pointer" : "default",
                 pointerEvents: clickSeek && isActive ? "auto" : "none",
-                willChange: isActive || isFalling ? "transform, opacity, filter" : "auto",
                 transition: reduced
                   ? "none"
-                  : "transform .9s cubic-bezier(.22,.61,.36,1), opacity .9s ease, filter .9s ease",
+                  : "transform .9s cubic-bezier(.22,.61,.36,1), opacity .9s ease",
                 // Variables para la animación de caída: arranca exactamente
                 // en el sitio/tilt de la línea activa y termina en el centro.
                 "--ow-fall-x": `${fallX.toFixed(2)}%`,

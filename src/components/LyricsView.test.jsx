@@ -1434,6 +1434,14 @@ describe("CSP con nonce — keyframes solo en index.html", () => {
     expect(html).toContain("@keyframes sw-modal-in");
     expect(html).toContain("@keyframes sw-bg-spin");
   });
+
+  it("Profundidad no anima filter: blur (estelas en WebKitGTK)", () => {
+    const html = readProjectFile("index.html");
+    const start = html.indexOf("@keyframes ow-depth-line-in");
+    const end = html.indexOf("prefers-reduced-motion", start);
+    const depth = html.slice(start, end);
+    expect(depth).not.toMatch(/filter\s*:/);
+  });
 });
 
 // B6: letras persistidas en localStorage + fondo local (offline)
@@ -1683,6 +1691,21 @@ describe("LyricsView — vídeo de fondo", () => {
     expect(video).toHaveStyle({ objectFit: "cover" });
     expect(video.style.backgroundColor).toBe("");
     expect(mockApiPost).not.toHaveBeenCalled();
+  });
+
+  it("marca lyrics-video-on mientras el vídeo está detrás del player", async () => {
+    conAjuste();
+    mockApiGet.mockImplementation((path) => {
+      if (path.startsWith("/lyrics/")) return Promise.resolve({ lyrics: null });
+      if (path.startsWith("/video/status/")) return Promise.resolve({ prepared: true });
+      return Promise.resolve({});
+    });
+
+    const { unmount } = renderLyrics();
+    await screen.findByTestId("lyrics-video");
+    expect(document.documentElement.classList.contains("lyrics-video-on")).toBe(true);
+    unmount();
+    expect(document.documentElement.classList.contains("lyrics-video-on")).toBe(false);
   });
 
   it("recrea el vídeo al cambiar de estilo para no dejarlo congelado", async () => {

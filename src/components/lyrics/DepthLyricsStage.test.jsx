@@ -56,7 +56,7 @@ describe("DepthLyricsStage — estilo Profundidad", () => {
     expect(active.style.transform).toContain("rotateY(");
     expect(active.style.transform).not.toContain("rotateY(-");
     expect(active.style.opacity).toBe("1");
-    expect(active.style.filter).toBe("none");
+    expect(active.style.filter).toBe("");
     expect(active.style.animation).toBe("none");
 
     const text = screen.getByTestId("depth-text-2");
@@ -81,7 +81,7 @@ describe("DepthLyricsStage — estilo Profundidad", () => {
     expect(previous.style.transform).toContain("rotateY(");
     expect(previous.style.transform).toMatch(/translate3d\([^)]*px, [^)]*-[0-9.]+px\)/);
     expect(previous.style.opacity).toBe("0");
-    expect(previous.style.filter).toBe("none");
+    expect(previous.style.filter).toBe("");
     expect(previous.style.animation).toBe("none");
     expect(screen.getByTestId("depth-anchor-1").style.visibility).toBe("hidden");
 
@@ -174,7 +174,7 @@ describe("DepthLyricsStage — estilo Profundidad", () => {
     const { rerender } = renderStage({ currentLine: 2 });
     expect(screen.getByTestId("depth-text-2").style.animation).toBe("none");
     expect(screen.getByTestId("depth-line-2").style.transition).toBe("none");
-    expect(screen.getByTestId("depth-line-1").style.filter).toBe("none");
+    expect(screen.getByTestId("depth-line-1").style.filter).toBe("");
 
     rerender(
       <DepthLyricsStage

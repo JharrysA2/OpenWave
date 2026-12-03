@@ -614,12 +614,4 @@ describe("PlayerBar — progreso imperativo", () => {
     expect(src).toContain("ref={barBgRef}");
     expect(src).not.toContain('backdropFilter: "none"');
   });
-
-  it("en Linux el bar sobre vídeo cae a fondo sin blur (WebKitGTK)", () => {
-    const src = readFileSync(join(process.cwd(), "src/components/PlayerBar.jsx"), "utf8");
-    const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
-    expect(src).toContain('className="player-bar-bg"');
-    expect(html).toContain("html.ow-linux .player-bar-bg");
-    expect(html).toMatch(/html\.ow-linux \.player-bar-bg \{[^}]*backdrop-filter: none !important/s);
-  });
 });

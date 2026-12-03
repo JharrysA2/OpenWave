@@ -288,7 +288,7 @@ máquina limpia y la app funciona.
 | Riesgo | Prob. | Impacto | Mitigación |
 |:--|:--|:--|:--|
 | WebKitGTK no rinde con tantos `backdrop-filter` (iGPU) | Media | Alto | Fase 0 mide antes de empaquetar; presupuesto de GPU ya documentado; dosis por CSS, sin tocar lógica. |
-| WebKitGTK 2.54.1 deja estelas con blur | Alta | Medio | Letras sin `filter: blur`; player bar sin `backdrop-filter` en Linux (`html.ow-linux`). |
+| WebKitGTK 2.54.1 deja estelas con blur | Alta | Medio | Skia por defecto; letras sin `filter: blur` y overlays de Linux sin animación de entrada. |
 | H.264 del vídeo de fondo requiere GStreamer extra | Alta | Medio | Declarar `gstreamer1.0-libav` y `plugins-good` en `deb.depends`; en AppImage, verificar y documentar. Si no hay códec, degradar a portada con aviso (ya existe la píldora de error). |
 | `python-build-standalone` incompatible con alguna distro (glibc) | Baja | Alto | Pinear `x86_64-unknown-linux-gnu` con glibc ≤ 2.28, compilar en 22.04, `ldd` en el gate. |
 | AppImage y FUSE en el usuario final | Media | Bajo | `.deb` como vía principal; AppImage como alternativa documentada (`--appimage-extract-and-run`). |

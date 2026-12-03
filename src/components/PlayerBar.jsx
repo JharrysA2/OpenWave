@@ -447,7 +447,6 @@ export const PlayerBar = memo(function PlayerBar({
     >
       <div
         ref={barBgRef}
-        className="player-bar-bg"
         aria-hidden="true"
         style={{
           position: "absolute",

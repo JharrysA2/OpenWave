@@ -250,15 +250,6 @@
       .player-bar {
         position: relative;
       }
-      /* WebKitGTK 2.54.1 (Linux) deja estelas y parches al recomponer
-         backdrop-filter. El player bar usa en Linux un fondo translúcido sin
-         blur; el resto de cristal (modales, panel de Letras) no cambia. */
-      html.ow-linux .player-bar-bg {
-        -webkit-backdrop-filter: none !important;
-        backdrop-filter: none !important;
-        background: rgba(10, 10, 18, 0.72) !important;
-      }
-
       /* ═══════════════════════════════════════════════════════════════════════
          PERFORMANCE MODES — applied on <html> by PerformanceContext
          These !important rules override INLINE styles from React.

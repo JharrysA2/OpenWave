@@ -21,9 +21,8 @@ que se repinta con letras/scroll). Por tanto:
   detrás** o es una **superficie de modal**:
   - **player bar** (`blur(10px)`): el scroll de las vistas y el karaoke
     pasan por detrás (y aun así `html.overlay-open` la apaga mientras un
-    overlay la tapa). En Linux cae siempre a `rgba(10,10,18,.72)` sin
-    `backdrop-filter`: WebKitGTK 2.54.1 deja estelas al recomponer blur sobre
-    contenido en movimiento. Sus controles **no llevan `transition` ni `transform`
+    overlay la tapa). En Linux se usa Skia: TextureMapper dejaba estelas al
+    recomponer el blur sobre contenido en movimiento. Sus controles **no llevan `transition` ni `transform`
     en hover**: WebKitGTK 2.54 rompe el `backdrop-filter` al animar el hover
     (WebKit bug 328821) y deja un parche rectangular sin blur alrededor del
     botón. El blur va en una **capa de fondo separada** (`barBgRef`): los

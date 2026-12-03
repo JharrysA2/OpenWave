@@ -619,9 +619,7 @@ describe("PlayerBar — progreso imperativo", () => {
     const src = readFileSync(join(process.cwd(), "src/components/PlayerBar.jsx"), "utf8");
     const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
     expect(src).toContain('className="player-bar-bg"');
-    expect(html).toContain("html.ow-linux.lyrics-video-on .player-bar-bg");
-    expect(html).toMatch(
-      /html\.ow-linux\.lyrics-video-on \.player-bar-bg \{[^}]*backdrop-filter: none !important/s,
-    );
+    expect(html).toContain("html.ow-linux .player-bar-bg");
+    expect(html).toMatch(/html\.ow-linux \.player-bar-bg \{[^}]*backdrop-filter: none !important/s);
   });
 });

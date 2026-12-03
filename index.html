@@ -125,6 +125,30 @@
             rotateY(var(--ow-fall-ry1)) rotateZ(var(--ow-fall-rz1)) scale(0.48);
         }
       }
+      /* En Linux la caída usa solo transformaciones 2D: el compositor de
+         WebKitGTK deja estelas al mover capas 3D. El aspecto es el mismo
+         (se va al centro, encoge y se desvanece); la perspectiva 3D se queda
+         en la línea activa, que no se mueve. */
+      @keyframes ow-depth-fall-2d {
+        0% {
+          opacity: 1;
+          transform: translate(0, 0) rotate(var(--ow-fall-rz0)) scale(1);
+        }
+        20% {
+          opacity: 0.86;
+        }
+        60% {
+          opacity: 0.34;
+        }
+        100% {
+          opacity: 0;
+          transform: translate(var(--ow-fall-x), var(--ow-fall-y)) rotate(var(--ow-fall-rz1))
+            scale(0.48);
+        }
+      }
+      html.ow-linux .ow-depth-motion.ow-depth-falling {
+        animation-name: ow-depth-fall-2d !important;
+      }
       /* Apple Design: reduced motion = gentle cross-fades, not instant cuts */
       @media (prefers-reduced-motion: reduce) {
         *,
@@ -227,10 +251,9 @@
         position: relative;
       }
       /* WebKitGTK 2.54.1 (Linux) deja estelas y parches al recomponer
-         backdrop-filter sobre vídeo en movimiento. El player bar vuelve a un
-         fondo translúcido sin blur solo cuando el vídeo de Letras está
-         activo; en el resto de vistas conserva su cristal. */
-      html.ow-linux.lyrics-video-on .player-bar-bg {
+         backdrop-filter. El player bar usa en Linux un fondo translúcido sin
+         blur; el resto de cristal (modales, panel de Letras) no cambia. */
+      html.ow-linux .player-bar-bg {
         -webkit-backdrop-filter: none !important;
         backdrop-filter: none !important;
         background: rgba(10, 10, 18, 0.72) !important;

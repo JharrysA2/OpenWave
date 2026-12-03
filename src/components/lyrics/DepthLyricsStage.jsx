@@ -270,7 +270,7 @@ export function DepthLyricsStage({
           >
             <div
               data-testid={`depth-line-${i}`}
-              className="ow-depth-motion"
+              className={`ow-depth-motion${isFalling ? " ow-depth-falling" : ""}`}
               aria-hidden={isActive ? undefined : "true"}
               onClick={() => clickSeek && isActive && onLineClick?.(line.time)}
               style={{
@@ -318,9 +318,10 @@ export function DepthLyricsStage({
                   overflowWrap: "break-word",
                   whiteSpace: "pre-wrap",
                   color: isActive ? "#ffffff" : COLORS.textSecondary,
-                  textShadow: isActive
-                    ? `0 2px 10px rgba(0,0,0,.9), 0 0 34px ${accentColor}70, 0 0 90px ${accentColor}33`
-                    : "0 2px 14px rgba(0,0,0,.9)",
+                  // Sombra mínima: los text-shadow grandes se rasterizan como
+                  // un panel oscuro sobre la capa 3D en WebKitGTK (el "círculo"
+                  // rectangular que se veía detrás de la letra).
+                  textShadow: isActive ? "0 1px 2px rgba(0,0,0,.55)" : "none",
                   animation:
                     isActive && !reduced
                       ? "ow-depth-line-in .7s cubic-bezier(.16,1,.3,1) both"

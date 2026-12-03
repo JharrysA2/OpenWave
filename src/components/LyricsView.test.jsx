@@ -1693,21 +1693,6 @@ describe("LyricsView — vídeo de fondo", () => {
     expect(mockApiPost).not.toHaveBeenCalled();
   });
 
-  it("marca lyrics-video-on mientras el vídeo está detrás del player", async () => {
-    conAjuste();
-    mockApiGet.mockImplementation((path) => {
-      if (path.startsWith("/lyrics/")) return Promise.resolve({ lyrics: null });
-      if (path.startsWith("/video/status/")) return Promise.resolve({ prepared: true });
-      return Promise.resolve({});
-    });
-
-    const { unmount } = renderLyrics();
-    await screen.findByTestId("lyrics-video");
-    expect(document.documentElement.classList.contains("lyrics-video-on")).toBe(true);
-    unmount();
-    expect(document.documentElement.classList.contains("lyrics-video-on")).toBe(false);
-  });
-
   it("recrea el vídeo al cambiar de estilo para no dejarlo congelado", async () => {
     conAjuste();
     mockApiGet.mockImplementation((path) => {

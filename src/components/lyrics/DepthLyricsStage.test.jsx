@@ -58,6 +58,8 @@ describe("DepthLyricsStage — estilo Profundidad", () => {
     expect(active.style.opacity).toBe("1");
     expect(active.style.filter).toBe("");
     expect(active.style.animation).toBe("none");
+    // Nada de shadow grande: WebKitGTK lo rasteriza como un panel oscuro.
+    expect(screen.getByTestId("depth-text-2").style.textShadow).toBe("0 1px 2px rgba(0,0,0,.55)");
 
     const text = screen.getByTestId("depth-text-2");
     expect(text.style.fontSize).toBe("63px");
@@ -82,6 +84,7 @@ describe("DepthLyricsStage — estilo Profundidad", () => {
     expect(previous.style.transform).toMatch(/translate3d\([^)]*px, [^)]*-[0-9.]+px\)/);
     expect(previous.style.opacity).toBe("0");
     expect(previous.style.filter).toBe("");
+    expect(screen.getByTestId("depth-text-1").style.textShadow).toBe("none");
     expect(previous.style.animation).toBe("none");
     expect(screen.getByTestId("depth-anchor-1").style.visibility).toBe("hidden");
 

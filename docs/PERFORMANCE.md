@@ -21,10 +21,9 @@ que se repinta con letras/scroll). Por tanto:
   detrás** o es una **superficie de modal**:
   - **player bar** (`blur(10px)`): el scroll de las vistas y el karaoke
     pasan por detrás (y aun así `html.overlay-open` la apaga mientras un
-    overlay la tapa). En Linux, mientras el vídeo de Letras está activo
-    (`html.ow-linux.lyrics-video-on`), cae a `rgba(10,10,18,.72)` sin
+    overlay la tapa). En Linux cae siempre a `rgba(10,10,18,.72)` sin
     `backdrop-filter`: WebKitGTK 2.54.1 deja estelas al recomponer blur sobre
-    vídeo en movimiento. Sus controles **no llevan `transition` ni `transform`
+    contenido en movimiento. Sus controles **no llevan `transition` ni `transform`
     en hover**: WebKitGTK 2.54 rompe el `backdrop-filter` al animar el hover
     (WebKit bug 328821) y deja un parche rectangular sin blur alrededor del
     botón. El blur va en una **capa de fondo separada** (`barBgRef`): los
@@ -1552,7 +1551,12 @@ lateral; al cambiar de línea, la anterior cae hacia el centro con
 - **Sin rAF**: entrada de 700 ms y caída de 2,4 s son animaciones CSS. El
   karaoke sigue usando su reloj actual. Sin `filter: blur()` ni `will-change`
   en las líneas: WebKitGTK 2.54.1 dejaba copias fantasma al mover una capa con
-  filtro; entrada y caída usan solo `transform` y `opacity`.
+  filtro; entrada y caída usan solo `transform` y `opacity`. El `text-shadow`
+  grande (10–14 px + glow de 34/90 px) también se rasterizaba como un panel
+  oscuro sobre la capa 3D; queda una sombra mínima de 1 px. En Linux la
+  caída usa `ow-depth-fall-2d` (translate/scale/rotate 2D): TextureMapper deja
+  estelas al mover capas 3D; la línea activa conserva su perspectiva 3D
+  estática, que no se anima.
 - **Solo activa + hasta 5 líneas en caída**; las líneas anteriores que ya
   estaban atrás al abrir la pantalla no se pintan. El blur se limita a 3 px y
   solo al final de la caída.

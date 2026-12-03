@@ -87,13 +87,12 @@ fn sesion_wayland() -> Option<bool> {
 /// Workarounds de WebKitGTK, ANTES de crear la ventana: el proceso de UI y el
 /// `WebKitWebProcess` hijo heredan el entorno.
 ///
-///  - **Todas las GPUs**: regresión del compositor Skia de WebKitGTK 2.54
-///    (bugs WebKit 327524/326841): al montar un overlay con transiciones de
-///    opacidad (Letras, modales) pierde frames y se ve el contenido de detrás
-///    un instante. Volver al compositor anterior con
-///    `WEBKIT_USE_SKIA_FOR_COMPOSITION=0` lo elimina SIN perder aceleración
-///    por hardware (probado con el mismo paquete Arch 2.54.1). En versiones
-///    anteriores la variable no existe y se ignora.
+///  - **Todas las GPUs**: en WebKitGTK 2.54.1 el compositor TextureMapper
+///    (`WEBKIT_USE_SKIA_FOR_COMPOSITION=0`) deja copias fantasma de las letras
+///    al mover capas 3D sobre vídeo, y parches en el `backdrop-filter`. Se usa
+///    Skia, que las renderiza limpias. El flash de un frame al montar overlays
+///    con animación de opacidad se evita apagando esas animaciones de entrada
+///    en Linux (`html.ow-linux` en index.html); el resto de animaciones sigue.
 ///  - **NVIDIA + X11**: el renderer DMABUF deja la ventana en blanco → se
 ///    desactiva.
 ///  - **NVIDIA + Wayland**: solo se apaga el sync explícito de NVIDIA, que
@@ -107,7 +106,7 @@ fn sesion_wayland() -> Option<bool> {
 #[cfg(target_os = "linux")]
 fn aplicar_workarounds_webkit() {
     if std::env::var_os("WEBKIT_USE_SKIA_FOR_COMPOSITION").is_none() {
-        std::env::set_var("WEBKIT_USE_SKIA_FOR_COMPOSITION", "0");
+        std::env::set_var("WEBKIT_USE_SKIA_FOR_COMPOSITION", "1");
     }
     if !hay_gpu_nvidia() {
         return;

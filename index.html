@@ -380,6 +380,15 @@
         -webkit-backdrop-filter: none !important;
       }
 
+      /* Skia 2.54.1: al montar un overlay con una animación de opacidad se
+         cuela un frame del contenido de detrás (WebKit #327524). En Linux se
+         montan sin animación de entrada; el resto de animaciones sigue. */
+      html.ow-linux [style*="sw-fade-slide-up"],
+      html.ow-linux [style*="sw-modal-in"],
+      html.ow-linux [style*="sw-fade-in"],
+      html.ow-linux [style*="fadeIn"] {
+        animation: none !important;
+      }
       * {
         box-sizing: border-box;
         margin: 0;

@@ -457,10 +457,13 @@ abre/cierra Letras; los frames glitchados son **mixtos** (cola de Letras a la
 izquierda + contenido de Inicio a la derecha), es decir, el compositor de
 WebKit monta un frame con actualizaciones parciales y antigua.
 
-**Fix**: `WEBKIT_USE_SKIA_FOR_COMPOSITION=0` — vuelve al compositor anterior
-**sin perder aceleración por hardware** (reportes: «flicker completely gone»).
-Aplica a **cualquier GPU** (la regresión no es de NVIDIA); en WebKitGTK
-anteriores la variable no existe y se ignora.
+**Fix actual (2026-12-02)**: se usa **Skia** (`WEBKIT_USE_SKIA_FOR_COMPOSITION=1`).
+TextureMapper evitaba el flash de los overlays, pero dejaba copias fantasma de
+las letras al mover capas 3D sobre vídeo y parches en el `backdrop-filter`. Con
+Skia las letras se renderizan limpias; el flash de un frame al montar overlays
+se evita apagando en Linux las animaciones de entrada `sw-fade-slide-up`,
+`sw-modal-in` y `sw-fade-in` (`html.ow-linux` en `index.html`). El resto de
+animaciones (karaoke, progreso, fondos) sigue igual.
 
 Alternativas documentadas si alguna vez no bastara: `WEBKIT_DISABLE_DMABUF_ATLAS=1`
 y desactualizar a webkit 2.52.6. `WEBKIT_DISABLE_COMPOSITING_MODE=1` es el
@@ -495,7 +498,7 @@ manda):
 
 | Entorno | Variables aplicadas |
 |:--|:--|
-| Linux (cualquier GPU) | `WEBKIT_USE_SKIA_FOR_COMPOSITION=0` |
+| Linux (cualquier GPU) | `WEBKIT_USE_SKIA_FOR_COMPOSITION=1` |
 | NVIDIA + Wayland | + `__NV_DISABLE_EXPLICIT_SYNC=1` |
 | NVIDIA + X11 | + `WEBKIT_DISABLE_DMABUF_RENDERER=1` |
 

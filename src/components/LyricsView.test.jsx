@@ -1435,6 +1435,12 @@ describe("CSP con nonce — keyframes solo en index.html", () => {
     expect(html).toContain("@keyframes sw-bg-spin");
   });
 
+  it("en Linux los overlays se montan sin animación de entrada (Skia)", () => {
+    const html = readProjectFile("index.html");
+    expect(html).toContain('html.ow-linux [style*="sw-fade-slide-up"]');
+    expect(html).toContain('html.ow-linux [style*="fadeIn"]');
+  });
+
   it("Profundidad no anima filter: blur (estelas en WebKitGTK)", () => {
     const html = readProjectFile("index.html");
     const start = html.indexOf("@keyframes ow-depth-line-in");

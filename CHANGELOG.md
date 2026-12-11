@@ -13,7 +13,7 @@ proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/spec/v2.0.
 
 ### Corregido
 
-- **Inicio: las bandas de tarjetas ya no se cortan ni congelan el repintado en Linux.** WebKitGTK 2.54 compone solo las regiones que cambian; al arrastrar una banda horizontal, las tarjetas quedaban cortadas y el webview se quedaba con el último frame aunque la app siguiera funcionando. La ventana apaga `UseDamagingInformationForCompositing` y `PropagateDamagingInformation` en sus `WebKitSettings` (Skia, el blur del player y el resto de efectos siguen igual), así el frame se recompone y se invalida entero.
+- **Inicio: las bandas de tarjetas se remontan cuando cambia su contenido.** WebKitGTK 2.54 no repinta una banda ya montada cuando su lista cambia de tamaño: el fallback corto de Inicio se sustituía por el feed completo y las tarjetas nuevas se quedaban sin pintar hasta hacer scroll. Cada `Shelf` lleva ahora una `key` derivada de sus elementos, así React crea un scroller nuevo con el tamaño definitivo y WebKit pinta la capa entera. Apagar antes la composición y la propagación de daños de WebKit (1.3.2-15/16) no solucionaba este caso y se retiró.
 - **Inicio: soltar un arrastre fuera de la ventana ya no deja la banda enganchada.** `useDragScroll` cierra el gesto cuando el botón izquierdo ya no está pulsado o la ventana pierde el foco, en vez de seguir scrolleando con solo mover el ratón y mantener el cursor en `grabbing`.
 - **Integración de Cine.** El escenario se memoiza sin bloquear el reloj por palabra, conserva su identidad al avanzar y recibe `lite` también cuando blur está desactivado. El vídeo o la portada siguen visibles con el escenario transparente, el panel alterna 380↔0 sin bucles de `ResizeObserver` y se verifican cambio de canción, seek, ojo, título y fallback a lista.
 - **Parpadeo al abrir Letras con Skia.** El fondo grande hacía un fundido de opacidad al montar y Skia colaba un frame de la pantalla anterior. En Linux el fondo se monta sin ese fundido y los overlays no ejecutan animaciones de entrada. El resto de animaciones sigue.
@@ -69,6 +69,7 @@ proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/spec/v2.0.
 ## Interno
 
 ### Empaquetado
+- Paquete Arch `openwave 1.3.2-17` (`packaging/arch/openwave-1.3.2-17-x86_64.pkg.tar.zst`, 146,17 MiB, 9991 ficheros). SHA-256: `14b546fcacc065a38866a6072dbd28da7275947583a73aae26e987ab530633b6`. Retira el workaround de daños de WebKit y añade el remontaje de las bandas; no cambia la versión de la app.
 - Paquete Arch `openwave 1.3.2-16` (`packaging/arch/openwave-1.3.2-16-x86_64.pkg.tar.zst`, 146,17 MiB, 9991 ficheros). SHA-256: `dbaeef665be6807fa4b12d24d09d9c036e5e90be2651fcc1bc3ab464eec08e6f`. Añade también el apagado de `PropagateDamagingInformation`; no cambia la versión de la app.
 - Paquete Arch `openwave 1.3.2-15` (`packaging/arch/openwave-1.3.2-15-x86_64.pkg.tar.zst`, 146,17 MiB, 9991 ficheros). SHA-256: `2e7b5362c98606aaa8206bcb3a7a844f6242c9cca6235b053ce2da311a6df240`. Trae el arreglo de repintado de Inicio; no cambia la versión de la app.
 - Paquete Arch `openwave 1.3.2-14` (`packaging/arch/openwave-1.3.2-14-x86_64.pkg.tar.zst`, 146,17 MiB, 9991 ficheros). SHA-256: `adef970836dd2f4057cabb41d05e9a9e870f1fb81a40fef91d92dd0613ba7406`. No cambia la versión de la app.

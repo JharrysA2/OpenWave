@@ -115,6 +115,22 @@ function SectionHeader({ children, delay = 120 }) {
 const SHELF_CARD = "0 0 180px";
 
 /**
+ * Firma estable del contenido de una banda.
+ *
+ * WebKitGTK 2.54 tiene una regresión con los scrollers anidados: cuando una
+ * banda ya montada cambia su lista (por ejemplo, el fallback de 2 canciones se
+ * sustituye por las 20 del feed), el scroller conserva la capa vieja y las
+ * tarjetas nuevas se quedan sin pintar hasta un scroll de la página. Al cambiar
+ * la key, React desmonta la banda y crea un scroller nuevo con el tamaño
+ * definitivo, que WebKit pinta entero.
+ */
+function firmaBanda(items) {
+  return items
+    .map((item) => item.videoId || item.browseId || item.id || item.title || "")
+    .join("|");
+}
+
+/**
  * Banda horizontal de una sección: fila única con scroll horizontal y
  * arrastre con el ratón (useDragScroll) en lugar de rejilla apilada — el
  * inicio deja de verse amontonado y el resto de la fila se ve arrastrando
@@ -568,7 +584,7 @@ export default function HomeView({
       {status === "ready" && recentsItems.length > 0 && (
         <>
           <SectionHeader delay={120}>Recientes</SectionHeader>
-          <Shelf testid="grid-recents">
+          <Shelf testid="grid-recents" key={firmaBanda(recentsItems)}>
             {recentsItems.map((song, i) => (
               <FeedCard
                 key={song.videoId || `r-${i}`}
@@ -590,7 +606,7 @@ export default function HomeView({
       {status === "ready" && forYouItems.length > 0 && (
         <>
           <SectionHeader delay={300}>Para ti</SectionHeader>
-          <Shelf testid="grid-for-you">
+          <Shelf testid="grid-for-you" key={firmaBanda(forYouItems)}>
             {forYouItems.map((song, i) => (
               <FeedCard
                 key={song.videoId || `f-${i}`}
@@ -612,7 +628,7 @@ export default function HomeView({
       {status === "ready" && trendingItems.length > 0 && (
         <>
           <SectionHeader delay={360}>Tendencias</SectionHeader>
-          <Shelf testid="grid-trending">
+          <Shelf testid="grid-trending" key={firmaBanda(trendingItems)}>
             {trendingItems.map((song, i) => (
               <FeedCard
                 key={song.videoId || `t-${i}`}
@@ -634,7 +650,7 @@ export default function HomeView({
       {status === "ready" && albumItems.length > 0 && (
         <>
           <SectionHeader delay={420}>Álbumes</SectionHeader>
-          <Shelf testid="grid-albums">
+          <Shelf testid="grid-albums" key={firmaBanda(albumItems)}>
             {albumItems.map((album, i) => (
               <FeedCard
                 key={album.browseId || `a-${i}`}
@@ -657,7 +673,7 @@ export default function HomeView({
       {status === "ready" && playlists.length > 0 && (
         <>
           <SectionHeader delay={480}>Tus playlists</SectionHeader>
-          <Shelf testid="grid-playlists">
+          <Shelf testid="grid-playlists" key={firmaBanda(playlists)}>
             {playlists.map((pl, i) => (
               <PlaylistCard
                 key={pl.id || `p-${i}`}

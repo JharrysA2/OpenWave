@@ -335,6 +335,36 @@ describe("HomeView — bandas horizontales", () => {
     expect(shelf.children).toHaveLength(12);
   });
 
+  it("remonta la banda cuando el feed sustituye el fallback (WebKitGTK 2.54)", async () => {
+    // WebKitGTK 2.54 no repinta las tarjetas nuevas si el scroller ya existía
+    // con otra lista; la banda se remonta con una key distinta.
+    let resolver;
+    const pendiente = new Promise((resolve) => {
+      resolver = resolve;
+    });
+    api.get.mockImplementation((path) =>
+      path.startsWith("/home/for-you") ? pendiente : Promise.resolve({ results: [] }),
+    );
+
+    const history = Array.from({ length: 20 }, (_, i) => song(`${i}`));
+    renderHome({ history });
+
+    const antes = screen.getByTestId("grid-for-you");
+    expect(antes.children).toHaveLength(2); // fallback: 2 fuera de Recientes
+
+    await act(async () => {
+      resolver({ results: [song("n1"), song("n2"), song("n3")] });
+      await pendiente;
+    });
+
+    await waitFor(() =>
+      expect(within(screen.getByTestId("grid-for-you")).getByText("Song n1")).toBeInTheDocument(),
+    );
+    const despues = screen.getByTestId("grid-for-you");
+    expect(despues).not.toBe(antes);
+    expect(despues.children).toHaveLength(3);
+  });
+
   it("las tarjetas llevan ancho fijo para que la fila haga scroll", () => {
     renderHome({ history: [song("a"), song("b")] });
     const shelf = screen.getByTestId("grid-recents");

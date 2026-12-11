@@ -301,109 +301,6 @@ fn log_app_handle(app: &tauri::AppHandle, mensaje: &str) {
     log_app_state(&app.state::<BackendState>(), mensaje);
 }
 
-/// WebKitGTK 2.54 repinta solo las regiones «dañadas» de cada frame. En una
-/// ventana con scrollers anidados (las bandas horizontales de Inicio) esa
-/// optimización deja zonas con el frame anterior: las tarjetas se cortan o
-/// desaparecen y el webview deja de reflejar los cambios aunque la app siga
-/// funcionando por dentro. Se apagan las dos mitades del daño: la composición
-/// por regiones del proceso web (`UseDamagingInformationForCompositing`) y la
-/// propagación de esas regiones a GTK (`PropagateDamagingInformation`). Skia
-/// sigue activo porque es quien compone bien el blur del player bar.
-///
-/// La API de features se busca en caliente para no romper el arranque con
-/// WebKitGTK anteriores a 2.42.
-#[cfg(target_os = "linux")]
-fn desactivar_composicion_por_danos(window: &tauri::WebviewWindow) {
-    const FEATURES: [&str; 2] = [
-        "UseDamagingInformationForCompositing",
-        "PropagateDamagingInformation",
-    ];
-
-    let resultado = window.with_webview(|platform| {
-        use webkit2gtk::{glib::object::ObjectType, WebViewExt};
-
-        let Some(settings) = platform.inner().settings() else {
-            eprintln!("[openwave] WebKit sin settings: no se pudo ajustar el repintado");
-            return;
-        };
-        let mut apagadas = Vec::new();
-        for feature in FEATURES {
-            // SAFETY: `settings` vive hasta el final de la llamada y estamos
-            // en el hilo GTK que lo posee.
-            let desactivada =
-                unsafe { webkit_features::desactivar(settings.as_ptr().cast(), feature) };
-            if desactivada {
-                apagadas.push(feature);
-            }
-        }
-        eprintln!(
-            "[openwave] WebKit repintado completo: {}",
-            if apagadas.is_empty() {
-                "no disponible".to_string()
-            } else {
-                apagadas.join(", ")
-            }
-        );
-    });
-    if let Err(error) = resultado {
-        eprintln!("[openwave] No se pudo configurar el repintado de WebKit: {error}");
-    }
-}
-
-/// Envoltorio mínimo de la API de features de WebKitGTK (2.42+). Se resuelve
-/// con `dlsym` para que el binario siga arrancando en sistemas con una versión
-/// anterior que no tenga esos símbolos.
-#[cfg(target_os = "linux")]
-mod webkit_features {
-    use std::ffi::{c_char, c_int, c_void, CStr};
-
-    type Todas = unsafe extern "C" fn() -> *mut c_void;
-    type Longitud = unsafe extern "C" fn(*mut c_void) -> usize;
-    type Obtener = unsafe extern "C" fn(*mut c_void, usize) -> *mut c_void;
-    type Liberar = unsafe extern "C" fn(*mut c_void);
-    type Identificador = unsafe extern "C" fn(*mut c_void) -> *const c_char;
-    type Activar = unsafe extern "C" fn(*mut c_void, *mut c_void, c_int);
-
-    unsafe fn simbolo<T>(nombre: &CStr) -> Option<T> {
-        let direccion = libc::dlsym(libc::RTLD_DEFAULT, nombre.as_ptr());
-        // SAFETY: quien llama nombra una función de WebKitGTK con firma `T`.
-        (!direccion.is_null()).then(|| std::mem::transmute_copy(&direccion))
-    }
-
-    /// Apaga `identificador` en `settings`. Devuelve `true` solo si la feature
-    /// existe en esta versión de WebKitGTK y quedó desactivada.
-    ///
-    /// # Safety
-    /// `settings` debe apuntar a un `WebKitSettings` vivo.
-    pub unsafe fn desactivar(settings: *mut c_void, identificador: &str) -> bool {
-        let (Some(todas), Some(longitud), Some(obtener), Some(liberar), Some(id), Some(activar)) = (
-            simbolo::<Todas>(c"webkit_settings_get_all_features"),
-            simbolo::<Longitud>(c"webkit_feature_list_get_length"),
-            simbolo::<Obtener>(c"webkit_feature_list_get"),
-            simbolo::<Liberar>(c"webkit_feature_list_unref"),
-            simbolo::<Identificador>(c"webkit_feature_get_identifier"),
-            simbolo::<Activar>(c"webkit_settings_set_feature_enabled"),
-        ) else {
-            return false;
-        };
-        let lista = todas();
-        if lista.is_null() {
-            return false;
-        }
-        let encontrada = (0..longitud(lista))
-            .map(|indice| obtener(lista, indice))
-            .find(|feature| {
-                let nombre = id(*feature);
-                !nombre.is_null() && CStr::from_ptr(nombre).to_bytes() == identificador.as_bytes()
-            });
-        if let Some(feature) = encontrada {
-            activar(settings, feature, 0);
-        }
-        liberar(lista);
-        encontrada.is_some()
-    }
-}
-
 /// `taskkill /T /F` para matar el árbol de un backend que no responde.
 #[cfg(windows)]
 fn matar_arbol_windows(pid: u32) {
@@ -1052,12 +949,6 @@ pub fn run() {
 
             #[cfg(target_os = "linux")]
             {
-                // WebKitGTK 2.54 repinta solo las regiones dañadas; con las
-                // bandas horizontales de Inicio eso deja tarjetas cortadas y
-                // el webview congelado. Se apaga esa optimización en el
-                // webview antes de que el frontend empiece a desplazarse.
-                desactivar_composicion_por_danos(&window);
-
                 // Solo en paquetes instalados: Hyprland no necesita marco y
                 // el resto de escritorios recuperan su barra nativa. La
                 // barra personalizada la oculta el frontend con el mismo dato.

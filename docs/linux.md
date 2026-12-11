@@ -407,9 +407,9 @@ Hecho y verificado en Linux (x86_64, sin tocar el flujo de Windows):
       `options=(!strip)`: el `strip` de makepkg rompe el Python pineado
       (aviso `.dynstr` y después `symbol lookup error`), así que el payload
       es el mismo que el del `.deb`, que ya funciona.
-      - Actual: `packaging/arch/openwave-1.3.2-16-x86_64.pkg.tar.zst`
+      - Actual: `packaging/arch/openwave-1.3.2-17-x86_64.pkg.tar.zst`
         (146,17 MiB, 9991 ficheros), SHA-256
-        `dbaeef665be6807fa4b12d24d09d9c036e5e90be2651fcc1bc3ab464eec08e6f`.
+        `14b546fcacc065a38866a6072dbd28da7275947583a73aae26e987ab530633b6`.
 
 Pendiente, en este orden:
 
@@ -492,27 +492,27 @@ los frames negros (311 → 0 en pruebas de 150–200 s) sin tocar el rendimiento
 En X11 con NVIDIA, `WEBKIT_DISABLE_DMABUF_RENDERER=1` (ventana en blanco,
 orden oficial de Tauri).
 
-### C. Tarjetas cortadas y repintado congelado al arrastrar las bandas de Inicio
+### C. Tarjetas que no se pintan al cambiar el feed de Inicio
 
-**Causa raíz**: WebKitGTK 2.54 estrena composición por regiones dañadas
-(`UseDamagingInformationForCompositing`, activada por defecto). Al desplazar
-un scroller anidado dentro de la Home (las bandas horizontales de tarjetas),
-la zona que no cambia no se vuelve a pintar: las tarjetas se cortan y el
-webview se queda mostrando el último frame, aunque la reproducción y el
-backend sigan vivos. Es la misma regresión que documentan otros proyectos
-Tauri que usan WebKitGTK 2.54; no es un fallo del CSS de la Home.
+**Causa raíz**: regresión de WebKitGTK 2.54 con scrollers anidados. Cuando una
+banda horizontal ya montada cambia su lista —el fallback corto de Inicio se
+sustituye por el feed completo—, el scroller conserva la capa y los tiles
+viejos y las tarjetas nuevas no se pintan hasta que un scroll de la página
+fuerza un repintado completo. El DOM y el `scrollWidth` sí contienen las
+tarjetas (el scrollbar aparece con el ancho nuevo); lo que falla es el
+compositor. No es un problema de datos, del backend ni del CSS de la Home.
 
-**Fix (2026-12-11)**: en el `setup` de Linux se obtienen los `WebKitSettings`
-del webview y se apagan las dos mitades del daño:
-`UseDamagingInformationForCompositing` (la composición del proceso web) y
-`PropagateDamagingInformation` (las regiones que se le pasan a GTK). Con solo
-la primera apagada, el compositor rehacía el frame entero pero GTK seguía
-actualizando únicamente las regiones dañadas y las tarjetas desaparecían hasta
-el siguiente scroll. Las features se buscan con `dlsym` (API de WebKitGTK
-2.42+), así el binario sigue arrancando con versiones anteriores. No se toca
-`UseSkiaForComposition`: Skia sigue siendo necesario para el blur del player
-bar. El coste es pintar más píxeles por frame, aceptable frente a una ventana
-que deja de refrescarse.
+Se descartó antes la composición por daños: apagar
+`UseDamagingInformationForCompositing` (1.3.2-15) y después también
+`PropagateDamagingInformation` (1.3.2-16) no cambió el síntoma. Esas features
+se dejan otra vez con sus valores por defecto y se retira el workaround de
+`dlsym`; no aportaba y añadía repintados completos.
+
+**Fix (2026-12-11)**: `HomeView` calcula una firma estable del contenido de
+cada banda y la usa como `key` del `Shelf`. Cuando el feed sustituye el
+fallback, React desmonta el scroller viejo y crea uno nuevo con la lista
+definitiva; WebKit pinta la capa nueva entera. La banda vuelve al inicio al
+cambiar su contenido, que es lo esperable cuando se reemplaza la lista.
 
 Además, `useDragScroll` cierra el arrastre si el botón izquierdo ya no está
 pulsado (`MouseEvent.buttons`) o la ventana pierde el foco. Antes, soltar

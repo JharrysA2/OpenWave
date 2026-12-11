@@ -1096,9 +1096,32 @@ export function usePlayer(
     //    (ej: volvió atrás) — el fade no debe completar el salto de canción.
     cancelCrossfade();
     const audio = audioRef.current;
-    if (audio) {
-      audio.currentTime = time;
-      progressRef.current = time;
+    if (!audio) return;
+    const sonaba = !audio.paused && !audio.ended;
+    audio.currentTime = time;
+    progressRef.current = time;
+    if (sonaba) {
+      // Algunos streams (fallback de yt-dlp sin `Accept-Ranges`) se pausan
+      // al pedir un seek: el elemento queda parado aunque el usuario solo
+      // quería adelantar. Si el motor dispara `seeked`/`canplay` y sigue en
+      // pausa, se reanuda; si el seek fue normal, el elemento sigue sonando
+      // y no se toca.
+      let vigia = 0;
+      const reanudar = () => {
+        clearTimeout(vigia);
+        audio.removeEventListener("seeked", reanudar);
+        audio.removeEventListener("canplay", reanudar);
+        if (audioRef.current !== audio || !audio.paused || audio.ended) return;
+        audio.play().catch(() => {});
+      };
+      audio.addEventListener("seeked", reanudar, { once: true });
+      audio.addEventListener("canplay", reanudar, { once: true });
+      // Si el motor no dispara ninguno de los dos (stream roto), no dejar
+      // listeners acumulados en un elemento que vive toda la sesión.
+      vigia = setTimeout(() => {
+        audio.removeEventListener("seeked", reanudar);
+        audio.removeEventListener("canplay", reanudar);
+      }, 5000);
     }
   }, []);
 

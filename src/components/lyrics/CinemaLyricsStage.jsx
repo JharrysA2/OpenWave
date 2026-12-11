@@ -268,7 +268,9 @@ export function CinemaLyricsStage({
   const rows = useMemo(() => cinemaRows(activeText, active), [activeText, active]);
   const mode = active >= 0 ? cinemaMode(activeText, active) : "compact";
   const base = Number.isFinite(Number(baseFontPx)) ? Number(baseFontPx) : 36;
-  const activeWord = Math.min(words.length - 1, Math.max(-1, Number(wordIdx) || 0));
+  // Suelo en 0: si el reloj aún no ha escrito la palabra (wordIdx -1), la
+  // línea activa enseña al menos la primera en vez de quedarse en blanco.
+  const activeWord = Math.min(words.length - 1, Math.max(0, Number(wordIdx) || 0));
   const measurementKey = `${active}|${rows.join("/")}|${size.width}x${size.height}|${base}|${fontsReady}`;
   const [measurement, setMeasurement] = useState({ key: "", widths: [] });
 

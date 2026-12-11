@@ -1683,6 +1683,9 @@ describe("LyricsView — vídeo de fondo", () => {
 
     const video = await screen.findByTestId("lyrics-video");
     expect(video).toHaveAttribute("src", "http://127.0.0.1:8765/video/file/1");
+    // Sin autoPlay: el sincronizador busca la posición del audio y después
+    // llama a play(); si el navegador arranca solo, el clip empieza en 0.
+    expect(video).not.toHaveAttribute("autoplay");
     // El clip llena el área en cuanto aparece: «cover» no necesita conocer su
     // relación de aspecto ni el tamaño del fichero. Sin fondo propio (ni negro
     // ni franjas del reproductor): el recorte es del propio vídeo.
@@ -1837,6 +1840,44 @@ describe("LyricsView — vídeo de fondo", () => {
       return Promise.resolve({});
     });
   }
+
+  it("al buscar, posiciona el clip antes de llamar a play()", async () => {
+    preparado();
+    const audio = Object.assign(new EventTarget(), {
+      currentTime: 10,
+      paused: true,
+      ended: false,
+    });
+    renderLyrics({ audioRef: { current: audio } });
+    const video = await screen.findByTestId("lyrics-video");
+
+    const orden = [];
+    let posicion = 0;
+    Object.defineProperty(video, "currentTime", {
+      configurable: true,
+      get: () => posicion,
+      set: (valor) => {
+        posicion = valor;
+        orden.push(`seek:${Math.round(valor)}`);
+      },
+    });
+    video.play = vi.fn(() => {
+      orden.push("play");
+      return Promise.resolve();
+    });
+    video.pause = vi.fn(() => {
+      orden.push("pause");
+    });
+
+    audio.paused = false;
+    audio.currentTime = 50;
+    act(() => audio.dispatchEvent(new Event("seeked")));
+
+    // Primero el seek, después play: al revés el clip arrancaba en 0 y el
+    // seek lo pausaba (se veía como un reinicio).
+    expect(orden[0]).toBe("seek:50");
+    expect(orden).toContain("play");
+  });
 
   it("el clip llena el área de letras con zoom, sea cual sea su aspecto", async () => {
     preparado();

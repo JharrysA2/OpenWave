@@ -1477,6 +1477,9 @@ export function LyricsView({
   const lineRefs = useRef({});
   const scrollTimerRef = useRef(null);
   const currentLineRef = useRef(-1);
+  // Token por petición de letras: al cambiar de canción, la respuesta lenta
+  // de la anterior no debe pisar `lyrics`/`isSynced` (podía dejar Cine vacío).
+  const lyricsReqRef = useRef(0);
   // Auto-scroll latch: distingue el scroll PROGRAMÁTICO (scrollIntoView)
   //    del scroll MANUAL. Sin esto, el smooth scroll dispara onScroll y el
   //    auto-scroll se auto-cancela (seguimiento en "brincos" cada ~3s).
@@ -1728,6 +1731,10 @@ export function LyricsView({
             videoDuration: video.duration,
             desfase: videoState.desfase ?? 0,
           });
+      // PRIMERO la posición y después play/pausa. Al revés, el clip arranca
+      // en 0, el seek posterior lo pausa/reinicia y se veía como un reinicio
+      // al reabrir Letras o al adelantar la canción.
+      if (plan.seekTo !== null) video.currentTime = plan.seekTo;
       if (plan.play) {
         if (video.paused) {
           // jsdom no implementa play(): devuelve undefined. La guarda evita
@@ -1738,7 +1745,6 @@ export function LyricsView({
       } else if (!video.paused) {
         video.pause();
       }
-      if (plan.seekTo !== null) video.currentTime = plan.seekTo;
     };
 
     // El audio manda el ritmo; el vídeo avisa de su propio estado (`autoPlay`
@@ -1760,10 +1766,17 @@ export function LyricsView({
     const eventosVideo = ["play", "playing", "pause", "ended", "loadedmetadata", "seeked"];
     if (conEventos) eventosAudio.forEach((ev) => audio.addEventListener(ev, aplicar));
     eventosVideo.forEach((ev) => video.addEventListener(ev, aplicar));
+    // El fichero es local y `loadedmetadata` puede llegar antes de que este
+    // efecto se enganche. Si aún no hay metadata, el primer `aplicar` no
+    // conoce la duración; se reintenta al cargarla para que el seek inicial
+    // (reabrir Letras) no se quede a medias y el clip arranque en 0.
+    const esperandoMetadata = video.readyState < 1;
+    if (esperandoMetadata) video.addEventListener("loadedmetadata", aplicar);
     aplicar();
     return () => {
       if (conEventos) eventosAudio.forEach((ev) => audio.removeEventListener(ev, aplicar));
       eventosVideo.forEach((ev) => video.removeEventListener(ev, aplicar));
+      if (esperandoMetadata) video.removeEventListener("loadedmetadata", aplicar);
     };
   }, [open, videoState, audioRef, visible, overlayOpen]);
 
@@ -1870,7 +1883,9 @@ export function LyricsView({
   //    de configuración, forzando un re-fetch incluso si el cache existe.
 
   useEffect(() => {
-    if (!open || !song?.videoId) return;
+    if (!open || !song?.videoId) return undefined;
+    const token = ++lyricsReqRef.current;
+    const vigente = () => lyricsReqRef.current === token;
     setLyrics(null);
     setLyricsError(null);
     setLoading(true);
@@ -1944,21 +1959,31 @@ export function LyricsView({
           // …y persistirla: la próxima apertura sin internet la sirve ya.
           storeLyrics(videoId, data);
         }
+        // La respuesta puede llegar después de cambiar de canción: la caché
+        // de la anterior se conserva, pero su UI no puede pisar la actual.
+        if (!vigente()) return;
         processLyricsData(data);
       })
       .catch((err) => {
         // Fallo real (red/servidor): se marca con su código para que no se
         // confunda con "la canción no tiene letra".
+        if (!vigente()) return;
         setLyricsError(err?.code || codeFromReason(err?.message));
         setLyrics([]);
       })
       .finally(() => {
+        if (!vigente()) return;
         setLoading(false);
         // Reset via REF (no state): no re-dispara el efecto → sin doble fetch
         //    ni re-uso de la cache vieja. El cache vuelve a funcionar en la
         //    próxima canción.
         skipCacheRef.current = false;
       });
+
+    return () => {
+      // Si la petición sigue viva al desmontar/cambiar de canción, se ignora.
+      lyricsReqRef.current += 1;
+    };
   }, [
     open,
     song?.videoId,
@@ -2566,7 +2591,10 @@ export function LyricsView({
         {/* Capa 1: el vídeo de fondo cuando está listo; si no (o si la canción
             no tiene videoclip) la portada difuminada de siempre.
             El clip vive SOLO en el área de letras: el panel de portada y cola
-            no cuenta, y ahí se ve el fondo de la pantalla. */}
+            no cuenta, y ahí se ve el fondo de la pantalla.
+            Sin `autoPlay`: el efecto de sincronía busca primero la posición
+            del audio y después llama a `play()`. Con autoPlay el clip arrancaba
+            en 0 y el seek se veía como un reinicio al reabrir Letras. */}
         {!solidOn && !sleeping && videoActivo && (
           <video
             ref={videoRef}
@@ -2574,7 +2602,6 @@ export function LyricsView({
             src={videoFileUrl(api.base, song?.videoId)}
             muted
             playsInline
-            autoPlay
             preload="auto"
             // Si el vídeo no se puede reproducir se avisa (con reintento) en
             // vez de quedarse mudo en «sin preparar».

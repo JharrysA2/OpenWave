@@ -108,6 +108,40 @@ describe("LyricsView — integración Cine", () => {
     expect(screen.getByTestId("lyrics-scroll").style.padding).toBe("0px");
   });
 
+  it("ignora la respuesta lenta de la canción anterior (Cine no se vacía)", async () => {
+    saveSettings();
+    let resolverAnterior;
+    const pendienteAnterior = new Promise((resolve) => {
+      resolverAnterior = resolve;
+    });
+    mockApiGet.mockImplementation((path) => {
+      if (path.startsWith("/lyrics/cine-1")) return pendienteAnterior;
+      if (path.startsWith("/lyrics/cine-2")) {
+        return Promise.resolve({ lyrics: ["[00:00.00]Letra nueva"], source: "test" });
+      }
+      if (path.startsWith("/queue/")) return Promise.resolve({ tracks: [] });
+      if (path.startsWith("/video/status/")) {
+        return Promise.resolve({ prepared: false, sin_videoclip: true });
+      }
+      return Promise.resolve({});
+    });
+
+    const { rerender } = renderLyrics({ progressRef: { current: 0.5 } });
+    const siguiente = { ...song, videoId: "cine-2", title: "Otra canción" };
+    rerender(ui({ song: siguiente, progressRef: { current: 0.5 } }));
+
+    await waitFor(() => expect(screen.getByTestId("cinema-word-0")).toHaveTextContent("LETRA"));
+
+    // La petición de la canción anterior termina tarde (y vacía).
+    await act(async () => {
+      resolverAnterior({ lyrics: [], source: "test" });
+      await pendienteAnterior;
+    });
+
+    expect(screen.getByTestId("cinema-stage")).toBeInTheDocument();
+    expect(screen.getByTestId("cinema-word-0")).toHaveTextContent("LETRA");
+  });
+
   it("sin timestamps cae a la lista normal aunque Cine esté elegido", async () => {
     saveSettings();
     mockLyrics(["Una letra plana", "Otra línea sin tiempo"]);

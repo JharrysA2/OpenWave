@@ -258,6 +258,20 @@ describe("usePlayer", () => {
     expect(result.current.progressRef.current).toBe(42);
   });
 
+  it("reanuda si el motor pausa el audio al buscar (stream sin rangos)", () => {
+    const audio = createMockAudio();
+    Object.defineProperty(audio, "paused", { value: false, writable: true, configurable: true });
+    const { result } = renderHook(() => usePlayer());
+    result.current.audioRef.current = audio;
+
+    act(() => result.current.handleSeek(42));
+    // El fallback de yt-dlp no soporta rangos y deja el elemento en pausa.
+    audio.paused = true;
+    act(() => audio.dispatchEvent(new Event("seeked")));
+
+    expect(audio.play).toHaveBeenCalled();
+  });
+
   // Next / Prev con cola
 
   it("should advance queueIndex on handleNext (queue stays intact)", async () => {

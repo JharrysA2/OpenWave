@@ -96,6 +96,14 @@ describe("CinemaLyricsStage", () => {
     expect(container.querySelector(".cinema-sr-only")).toHaveTextContent("YO SIGO MI");
   });
 
+  it("con wordIdx -1 enseña la primera palabra en vez de una línea en blanco", () => {
+    renderStage({ wordIdx: -1 });
+
+    expect(screen.getByTestId("cinema-word-0").style.visibility).toBe("visible");
+    expect(screen.getByTestId("cinema-word-0")).toHaveClass("is-current");
+    expect(screen.getByTestId("cinema-word-1").style.visibility).toBe("hidden");
+  });
+
   it("revela una palabra más sin cambiar las filas", () => {
     const { rerender } = renderStage();
     const rows = [...document.querySelectorAll(".cinema-copy--front .cinema-row")].map(

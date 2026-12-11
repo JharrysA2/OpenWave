@@ -63,12 +63,21 @@ function reanudar(ctx) {
   ctx.resume().catch(() => {});
 }
 
-export function useBeatPulse({ audioRef, enabled = false, videoId = "", downloaded = false } = {}) {
+export function useBeatPulse({
+  audioRef,
+  videoRef,
+  videoActive = false,
+  enabled = false,
+  videoId = "",
+  downloaded = false,
+} = {}) {
   const [beat, setBeat] = useState({ pulse: 0, strength: 0 });
-  // El prop es un ref ({current}); se guarda en otro ref para no depender de
-  // su identidad en el efecto.
+  // Los props son refs ({current}); se guardan en otros refs para no depender
+  // de su identidad en el efecto.
   const refAudio = useRef(audioRef);
   refAudio.current = audioRef;
+  const refVideo = useRef(videoRef);
+  refVideo.current = videoRef;
 
   useEffect(() => {
     if (!enabled || !videoId) {
@@ -97,18 +106,21 @@ export function useBeatPulse({ audioRef, enabled = false, videoId = "", download
       return undefined;
     }
 
-    // La copia pide la canción al backend (CORS permitido). Si esa fuente
-    // falla, se intenta la URL que ya usa el reproductor; si tampoco, no hay
-    // beat y el audio principal sigue intacto.
-    const fuentes = [
-      downloaded
-        ? `${api.base}/stream/${videoId}`
-        : `${api.base}/stream/play/${videoId}?quality=standard`,
-    ];
+    // Fuentes de la copia, en orden: si la canción está descargada, su MP3
+    // local (el audio exacto y offline); si no, el vídeo local ya preparado
+    // (mismo audio que el clip que se ve) y, si falla, el proxy de audio.
+    const audioSrc = downloaded
+      ? `${api.base}/stream/${videoId}`
+      : `${api.base}/stream/play/${videoId}?quality=standard`;
+    const fuentes = [];
+    if (downloaded) fuentes.push(audioSrc);
+    if (videoActive) fuentes.push(`${api.base}/video/file/${videoId}`);
+    if (!downloaded) fuentes.push(audioSrc);
     const srcPrincipal = refAudio.current?.current?.src;
-    if (srcPrincipal && srcPrincipal !== fuentes[0]) fuentes.push(srcPrincipal);
+    if (srcPrincipal && !fuentes.includes(srcPrincipal)) fuentes.push(srcPrincipal);
     let intento = 0;
     let fallo = false;
+    let usandoVideo = false;
 
     const detector = crearDetectorBeat();
     const datos = new Uint8Array(analyser.frequencyBinCount);
@@ -119,13 +131,19 @@ export function useBeatPulse({ audioRef, enabled = false, videoId = "", download
         fallo = true;
         return;
       }
-      copia.src = fuentes[intento];
+      const src = fuentes[intento];
+      usandoVideo = videoActive && src.includes("/video/file/");
+      copia.src = src;
       copia.load();
     };
 
     const sincronizar = () => {
-      const main = refAudio.current?.current;
-      if (!main || fallo) return;
+      if (fallo) return;
+      // Con la fuente del vídeo, el reloj es el propio vídeo (que la pantalla
+      // ya sincroniza con el audio); con la del audio, el `<audio>` principal.
+      const video = usandoVideo ? refVideo.current?.current : null;
+      const main = video || refAudio.current?.current;
+      if (!main) return;
       if (!Number.isFinite(main.currentTime)) return;
       if (Math.abs(copia.currentTime - main.currentTime) > 0.2) {
         copia.currentTime = main.currentTime;
@@ -171,14 +189,24 @@ export function useBeatPulse({ audioRef, enabled = false, videoId = "", download
       sincronizar();
     };
 
+    // Si el navegador bloquea el play de la copia (política de autoplay de
+    // un elemento nuevo), el primer gesto dentro de Letras lo desbloquea.
+    const desbloquear = () => {
+      // Sincroniza dentro del gesto: la copia solo suena si el principal
+      // está reproduciendo.
+      reanudar(ctx);
+      sincronizar();
+    };
     copia.addEventListener("loadedmetadata", alCargar);
     copia.addEventListener("canplay", alCargar);
     copia.addEventListener("error", alCargar);
+    window.addEventListener("pointerdown", desbloquear, { once: true });
     cargarFuente();
     timer = window.setInterval(tick, 30);
 
     return () => {
       window.clearInterval(timer);
+      window.removeEventListener("pointerdown", desbloquear);
       copia.removeEventListener("loadedmetadata", alCargar);
       copia.removeEventListener("canplay", alCargar);
       copia.removeEventListener("error", alCargar);
@@ -191,7 +219,7 @@ export function useBeatPulse({ audioRef, enabled = false, videoId = "", download
         source?.disconnect();
       } catch {}
     };
-  }, [enabled, videoId, downloaded]);
+  }, [enabled, videoId, downloaded, videoActive]);
 
   return beat;
 }

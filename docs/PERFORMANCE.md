@@ -985,9 +985,11 @@ sobre una **copia oculta** del audio, no sobre el `<audio>` principal:
   el proxy en `127.0.0.1:8765`). Pasarlo por `createMediaElementSource` sin
   CORS haría que Web Audio entregue **silencio** y dejaría la app muda. Por eso
   no se toca.
-- La copia es un `Audio` creado con `crossOrigin="anonymous"` que pide la
-  canción al backend (`/stream/play` o `/stream/{id}` en descargas), se
-  sincroniza con el reloj del reproductor y conecta su fuente **solo al
+- La copia es un `Audio` creado con `crossOrigin="anonymous"` que pide el
+  audio local: el MP3 de una descarga (`/stream/{id}`), el vídeo ya preparado
+  (`/video/file/{id}`, mismo audio que el clip) o el proxy de audio
+  (`/stream/play`). Se sincroniza con el reloj del vídeo (si se está viendo)
+  o con el del `<audio>` principal, y conecta su fuente **solo al
   AnalyserNode**, nunca a `destination`: no suena.
 - El detector mide la energía de 40–170 Hz, exige un ataque (subida) sobre un
   umbral adaptativo y usa un refractario de 260 ms. Devuelve fuerza 0–1; el

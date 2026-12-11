@@ -2557,6 +2557,8 @@ export function LyricsView({
   const cinemaPanelHidden = showCinemaStage && !cinemaPanelOpen;
   const defaultVideoLeft = cinemaPanelHidden ? 0 : 380;
   const cinemaLite = !animOn || !blurOn || solidOn;
+  // El vídeo ocupa la capa 1 (en vez de la portada) cuando está listo.
+  const videoActivo = !solidOn && !sleeping && isVideoReady(videoState);
   // Rebote de Cine: solo con Cine visible, animación activa y el ajuste
   // encendido. El análisis es local (Web Audio), sin red.
   const cinemaBeatOn =
@@ -2569,12 +2571,12 @@ export function LyricsView({
     !overlayOpen;
   const { pulse: cinemaBeatPulse, strength: cinemaBeatStrength } = useBeatPulse({
     audioRef,
+    videoRef,
+    videoActive: videoActivo,
     enabled: cinemaBeatOn,
     videoId: song?.videoId || "",
     downloaded,
   });
-  // El vídeo ocupa la capa 1 (en vez de la portada) cuando está listo.
-  const videoActivo = !solidOn && !sleeping && isVideoReady(videoState);
 
   // Cristal local de los botones de arriba, que sí flotan sobre el clip (están
   // dentro del área de letras). El panel de portada y cola ya no lleva: queda

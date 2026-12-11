@@ -15,9 +15,9 @@ const clamp01 = (value) => Math.max(0, Math.min(1, value));
  *            reset:()=>void}}
  */
 export function crearDetectorBeat({
-  history = 43, // ~1,3 s a 30 lecturas/s
+  history = 30, // ~1 s a 30 lecturas/s: se adapta al beat sin olvidarlo
   refractarioMs = 260, // evita dobles disparos en un mismo golpe
-  minimo = 0.035, // por debajo de esto es silencio/ruido de fondo
+  minimo = 0.02, // por debajo de esto es silencio/ruido de fondo
 } = {}) {
   const energias = [];
   let ultimo = -Infinity;
@@ -37,15 +37,15 @@ export function crearDetectorBeat({
       const media = previas.reduce((suma, x) => suma + x, 0) / previas.length;
       const varianza = previas.reduce((suma, x) => suma + (x - media) ** 2, 0) / previas.length;
       const desviacion = Math.sqrt(varianza);
-      const umbral = media + Math.max(desviacion * 1.2, 0.015);
-      const fuerza = clamp01((valor - media) / (desviacion * 3 + 0.06));
+      const umbral = media + Math.max(desviacion * 0.85, 0.01);
+      const fuerza = clamp01((valor - media) / (desviacion * 3 + 0.05));
       const anterior = previas[previas.length - 1] ?? 0;
       // Un bajo sostenido no es un golpe: hace falta un ataque (subida).
       const subida = valor - anterior;
       const hay =
         valor > umbral &&
         valor >= minimo &&
-        subida > Math.max(0.006, desviacion * 0.25) &&
+        subida > Math.max(0.004, desviacion * 0.15) &&
         ahora - ultimo >= refractarioMs;
 
       if (!hay) return null;

@@ -23,6 +23,18 @@ describe("crearDetectorBeat", () => {
     expect(detector.push(0.25, 700)).not.toBeNull(); // siguiente ataque
   });
 
+  it("sigue una secuencia constante de bombos (reggaetón)", () => {
+    const detector = crearDetectorBeat();
+    let pulsos = 0;
+    for (let frame = 0; frame < 300; frame++) {
+      const phase = frame % 16; // ~480 ms por golpe a 30 lecturas/s
+      const energia = phase === 0 ? 0.38 : phase === 1 ? 0.14 : 0.035;
+      if (detector.push(energia, frame * 30)) pulsos += 1;
+    }
+    // 9 s a ~125 BPM: ~18 golpes; el detector no debe perder la mayoría.
+    expect(pulsos).toBeGreaterThanOrEqual(15);
+  });
+
   it("con energía constante no inventa beats", () => {
     const detector = crearDetectorBeat();
     for (let i = 0; i < 80; i++) {

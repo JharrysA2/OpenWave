@@ -138,7 +138,8 @@ function CinemaLine({
   const glitch = active && motion && !lite && cinemaHasGlitch(index);
   const visibleText = words.slice(0, Math.max(0, wordIdx + 1)).join(" ");
   const pulseRef = useRef(null);
-  const beatRef = useRef(null);
+  const [beating, setBeating] = useState(false);
+  const lastBeatRef = useRef(beatPulse);
   // Con el rebote por beat, el pulso por palabra sobra: competirían dos
   // transformaciones sobre la misma línea. La animación de la palabra
   // actual (cromado/entrada) se conserva.
@@ -156,16 +157,24 @@ function CinemaLine({
   }, [pulse, index, wordIdx]);
 
   useEffect(() => {
-    if (!active || !beatEnabled || !motion || lite || !beatPulse) return;
-    if (!beatRef.current?.getAnimations) return;
-    // La animación ya está montada en pausa (así no pulsa al aparecer la
-    // línea); cada beat la reinicia. El CSS lee --cinema-beat-strength.
-    beatRef.current.getAnimations().forEach((animation) => {
-      if (animation.animationName === "cinema-line-beat") {
-        animation.cancel();
-        animation.play();
-      }
-    });
+    if (
+      !active ||
+      !beatEnabled ||
+      !motion ||
+      lite ||
+      !beatPulse ||
+      lastBeatRef.current === beatPulse
+    ) {
+      setBeating(false);
+      return undefined;
+    }
+    lastBeatRef.current = beatPulse;
+    // Clase solo durante el golpe: la animación arranca de cero en cada
+    // beat. No se monta al aparecer la línea (el pulso actual ya está en
+    // lastBeatRef y no se repite hasta el siguiente golpe).
+    setBeating(true);
+    const timer = window.setTimeout(() => setBeating(false), 200);
+    return () => window.clearTimeout(timer);
   }, [beatPulse, active, beatEnabled, motion, lite]);
 
   const beatStyle = beatEnabled
@@ -226,7 +235,7 @@ function CinemaLine({
       <div
         className={`cinema-line-motion ${active ? "is-active" : "is-exiting"} ${
           glitch ? "has-glitch" : ""
-        }`}
+        } ${active && beatEnabled ? "is-beat-in" : ""}`}
       >
         <div
           ref={pulseRef}
@@ -253,11 +262,7 @@ function CinemaLine({
                 if (active && clickSeek && Number.isFinite(time)) onSeek?.(time);
               }}
             >
-              <div
-                ref={beatRef}
-                className={`cinema-line-beat ${beatEnabled ? "is-beating" : ""}`}
-                style={beatStyle}
-              >
+              <div className={`cinema-line-beat ${beating ? "is-beating" : ""}`} style={beatStyle}>
                 <div
                   className="cinema-line-scale"
                   style={{

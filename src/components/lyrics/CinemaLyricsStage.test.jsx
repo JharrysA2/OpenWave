@@ -47,6 +47,27 @@ function renderStage(props = {}) {
   );
 }
 
+function rerenderStage(result, props = {}) {
+  result.rerender(
+    <CinemaLyricsStage
+      lyrics={LYRICS}
+      currentLine={0}
+      wordIdx={2}
+      accentColor="#a78bfa"
+      baseFontPx={36}
+      animate
+      clickSeek
+      onSeek={() => {}}
+      title="Canción"
+      artist="Artista"
+      showTitle={false}
+      onTitleDone={() => {}}
+      lite={false}
+      {...props}
+    />,
+  );
+}
+
 beforeEach(() => {
   cleanup();
   stageSize = { width: 1280, height: 720 };
@@ -104,20 +125,29 @@ describe("CinemaLyricsStage", () => {
     expect(stage.firstElementChild).toBe(fondo);
   });
 
-  it("marca la línea activa con el rebote y la fuerza del beat", () => {
-    const { container } = renderStage({
+  it("marca la línea activa con el rebote y la fuerza del beat", async () => {
+    const result = renderStage({
       beatEnabled: true,
       beatPulse: 2,
       beatStrength: 0.8,
     });
+    const { container } = result;
 
+    expect(container.querySelector(".cinema-line-motion.is-beat-in")).toBeTruthy();
+    // El pulso que ya existía al montar no dispara: el siguiente golpe sí.
+    expect(container.querySelector(".cinema-line-beat.is-beating")).toBeNull();
+
+    rerenderStage(result, { beatEnabled: true, beatPulse: 3, beatStrength: 0.8 });
+    await waitFor(() =>
+      expect(container.querySelector(".cinema-line-beat.is-beating")).toBeTruthy(),
+    );
     const beat = container.querySelector(".cinema-line-beat.is-beating");
-    expect(beat).toBeTruthy();
     expect(beat.style.getPropertyValue("--cinema-beat-strength")).toBe("0.8");
   });
 
   it("sin rebote activo no monta la animación de beat", () => {
     const { container } = renderStage({ beatEnabled: false, beatPulse: 3 });
+    expect(container.querySelector(".cinema-line-motion.is-beat-in")).toBeNull();
     expect(container.querySelector(".cinema-line-beat.is-beating")).toBeNull();
   });
 

@@ -34,7 +34,7 @@ describe("useDragScroll", () => {
     shelf.scrollLeft = 40; // arrastre acumulado sobre el scroll actual
 
     fireEvent.mouseDown(shelf, { button: 0, clientX: 400 });
-    fireEvent.mouseMove(window, { clientX: 300 }); // dx = -100
+    fireEvent.mouseMove(window, { clientX: 300, buttons: 1 }); // dx = -100
     expect(shelf.scrollLeft).toBe(140);
     fireEvent.mouseUp(window);
   });
@@ -45,7 +45,7 @@ describe("useDragScroll", () => {
     const shelf = screen.getByTestId("shelf");
 
     fireEvent.mouseDown(shelf, { button: 0, clientX: 400 });
-    fireEvent.mouseMove(window, { clientX: 398 }); // dx = -2 < umbral
+    fireEvent.mouseMove(window, { clientX: 398, buttons: 1 }); // dx = -2 < umbral
     expect(shelf.scrollLeft).toBe(0);
     fireEvent.mouseUp(window);
 
@@ -61,7 +61,7 @@ describe("useDragScroll", () => {
 
     // Arrastre sobre la tarjeta → el click de cierre queda suprimido
     fireEvent.mouseDown(shelf, { button: 0, clientX: 400 });
-    fireEvent.mouseMove(window, { clientX: 250 });
+    fireEvent.mouseMove(window, { clientX: 250, buttons: 1 });
     fireEvent.mouseUp(window);
     fireEvent.click(card);
     expect(onCardClick).not.toHaveBeenCalled();
@@ -79,7 +79,7 @@ describe("useDragScroll", () => {
     const shelf = screen.getByTestId("shelf");
 
     fireEvent.mouseDown(shelf, { button: 2, clientX: 400 });
-    fireEvent.mouseMove(window, { clientX: 100 });
+    fireEvent.mouseMove(window, { clientX: 100, buttons: 2 });
     expect(shelf.scrollLeft).toBe(0);
     fireEvent.mouseUp(window);
   });
@@ -103,13 +103,13 @@ describe("useDragScroll", () => {
     });
 
     fireEvent.mouseDown(shelf, { button: 0, clientX: 405 }); // sobre la scrollbar
-    fireEvent.mouseMove(window, { clientX: 200 });
+    fireEvent.mouseMove(window, { clientX: 200, buttons: 1 });
     expect(shelf.scrollLeft).toBe(0);
     fireEvent.mouseUp(window);
 
     // Dentro de la caja, el arrastre sí funciona
     fireEvent.mouseDown(shelf, { button: 0, clientX: 300 });
-    fireEvent.mouseMove(window, { clientX: 200 });
+    fireEvent.mouseMove(window, { clientX: 200, buttons: 1 });
     expect(shelf.scrollLeft).toBe(100);
     fireEvent.mouseUp(window);
   });
@@ -122,6 +122,40 @@ describe("useDragScroll", () => {
     fireEvent.mouseDown(shelf, { button: 0, clientX: 400 });
     expect(shelf.classList.contains("is-dragging")).toBe(true);
     fireEvent.mouseUp(window);
+    expect(shelf.classList.contains("is-dragging")).toBe(false);
+  });
+
+  it("un mouseup perdido no deja la banda enganchada al volver el ratón", () => {
+    const onCardClick = vi.fn();
+    render(<ShelfProbe onCardClick={onCardClick} />);
+    const shelf = screen.getByTestId("shelf");
+
+    fireEvent.mouseDown(shelf, { button: 0, clientX: 400 });
+    fireEvent.mouseMove(window, { clientX: 300, buttons: 1 });
+    expect(shelf.scrollLeft).toBe(100);
+    expect(shelf.classList.contains("is-dragging")).toBe(true);
+
+    // El botón se soltó fuera de la ventana: el siguiente movimiento llega
+    // sin él y debe cerrar el arrastre, no seguir scrolleando.
+    fireEvent.mouseMove(window, { clientX: 200, buttons: 0 });
+    expect(shelf.scrollLeft).toBe(100);
+    expect(shelf.classList.contains("is-dragging")).toBe(false);
+
+    // El click normal vuelve a funcionar (mousedown resetea `moved`).
+    fireEvent.mouseDown(shelf, { button: 0, clientX: 200 });
+    fireEvent.mouseUp(window);
+    fireEvent.click(screen.getByTestId("card"));
+    expect(onCardClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("al perder el foco de la ventana se quita el estado de arrastre", () => {
+    render(<ShelfProbe onCardClick={vi.fn()} />);
+    const shelf = screen.getByTestId("shelf");
+
+    fireEvent.mouseDown(shelf, { button: 0, clientX: 400 });
+    expect(shelf.classList.contains("is-dragging")).toBe(true);
+
+    fireEvent.blur(window);
     expect(shelf.classList.contains("is-dragging")).toBe(false);
   });
 

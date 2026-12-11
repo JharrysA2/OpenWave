@@ -13,6 +13,8 @@ proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/spec/v2.0.
 
 ### Corregido
 
+- **Inicio: las bandas de tarjetas ya no se cortan ni congelan el repintado en Linux.** WebKitGTK 2.54 compone solo las regiones que cambian; al arrastrar una banda horizontal, las tarjetas quedaban cortadas y el webview se quedaba con el último frame aunque la app siguiera funcionando. La ventana apaga `UseDamagingInformationForCompositing` en sus `WebKitSettings` (Skia, el blur del player y el resto de efectos siguen igual), así cada frame se recompone entero.
+- **Inicio: soltar un arrastre fuera de la ventana ya no deja la banda enganchada.** `useDragScroll` cierra el gesto cuando el botón izquierdo ya no está pulsado o la ventana pierde el foco, en vez de seguir scrolleando con solo mover el ratón y mantener el cursor en `grabbing`.
 - **Integración de Cine.** El escenario se memoiza sin bloquear el reloj por palabra, conserva su identidad al avanzar y recibe `lite` también cuando blur está desactivado. El vídeo o la portada siguen visibles con el escenario transparente, el panel alterna 380↔0 sin bucles de `ResizeObserver` y se verifican cambio de canción, seek, ojo, título y fallback a lista.
 - **Parpadeo al abrir Letras con Skia.** El fondo grande hacía un fundido de opacidad al montar y Skia colaba un frame de la pantalla anterior. En Linux el fondo se monta sin ese fundido y los overlays no ejecutan animaciones de entrada. El resto de animaciones sigue.
 - **Compositor Skia en Linux.** TextureMapper dejaba parches al recomponer el blur. La app vuelve a Skia por defecto; el flash de apertura se evita montando los overlays de Linux sin animación de entrada y sin el fundido de opacidad del fondo de Letras.
@@ -67,6 +69,7 @@ proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/spec/v2.0.
 ## Interno
 
 ### Empaquetado
+- Paquete Arch `openwave 1.3.2-15` (`packaging/arch/openwave-1.3.2-15-x86_64.pkg.tar.zst`, 146,17 MiB, 9991 ficheros). SHA-256: `2e7b5362c98606aaa8206bcb3a7a844f6242c9cca6235b053ce2da311a6df240`. Trae el arreglo de repintado de Inicio; no cambia la versión de la app.
 - Paquete Arch `openwave 1.3.2-14` (`packaging/arch/openwave-1.3.2-14-x86_64.pkg.tar.zst`, 146,17 MiB, 9991 ficheros). SHA-256: `adef970836dd2f4057cabb41d05e9a9e870f1fb81a40fef91d92dd0613ba7406`. No cambia la versión de la app.
 
 ### Corregido

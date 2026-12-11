@@ -407,9 +407,9 @@ Hecho y verificado en Linux (x86_64, sin tocar el flujo de Windows):
       `options=(!strip)`: el `strip` de makepkg rompe el Python pineado
       (aviso `.dynstr` y después `symbol lookup error`), así que el payload
       es el mismo que el del `.deb`, que ya funciona.
-      - Actual: `packaging/arch/openwave-1.3.2-14-x86_64.pkg.tar.zst`
+      - Actual: `packaging/arch/openwave-1.3.2-15-x86_64.pkg.tar.zst`
         (146,17 MiB, 9991 ficheros), SHA-256
-        `adef970836dd2f4057cabb41d05e9a9e870f1fb81a40fef91d92dd0613ba7406`.
+        `2e7b5362c98606aaa8206bcb3a7a844f6242c9cca6235b053ce2da311a6df240`.
 
 Pendiente, en este orden:
 
@@ -491,6 +491,30 @@ documentación de Yaak.
 los frames negros (311 → 0 en pruebas de 150–200 s) sin tocar el rendimiento.
 En X11 con NVIDIA, `WEBKIT_DISABLE_DMABUF_RENDERER=1` (ventana en blanco,
 orden oficial de Tauri).
+
+### C. Tarjetas cortadas y repintado congelado al arrastrar las bandas de Inicio
+
+**Causa raíz**: WebKitGTK 2.54 estrena composición por regiones dañadas
+(`UseDamagingInformationForCompositing`, activada por defecto). Al desplazar
+un scroller anidado dentro de la Home (las bandas horizontales de tarjetas),
+la zona que no cambia no se vuelve a pintar: las tarjetas se cortan y el
+webview se queda mostrando el último frame, aunque la reproducción y el
+backend sigan vivos. Es la misma regresión que documentan otros proyectos
+Tauri que usan WebKitGTK 2.54; no es un fallo del CSS de la Home.
+
+**Fix (2026-12-11)**: en el `setup` de Linux se obtienen los `WebKitSettings`
+del webview y se apaga **solo** `UseDamagingInformationForCompositing`. La
+feature se busca con `dlsym` (API de WebKitGTK 2.42+), así el binario sigue
+arrancando con versiones anteriores. No se toca `UseSkiaForComposition`: Skia
+sigue siendo necesario para el blur del player bar. Tampoco se apaga
+`PropagateDamagingInformation`; con la composición por daños desactivada el
+frame se recompone entero. El coste es pintar más píxeles por frame, aceptable
+frente a una ventana que deja de refrescarse.
+
+Además, `useDragScroll` cierra el arrastre si el botón izquierdo ya no está
+pulsado (`MouseEvent.buttons`) o la ventana pierde el foco. Antes, soltar
+fuera de la ventana podía perder el `mouseup`: la banda seguía scrolleando
+con solo mover el ratón y el cursor se quedaba en `grabbing`.
 
 ### Variables aplicadas por `main.rs`
 

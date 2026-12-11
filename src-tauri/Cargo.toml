@@ -38,6 +38,12 @@ tauri-plugin-single-instance = "=2.4.5"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# Acceso a los WebKitSettings del webview para apagar la composición por
+# regiones dañadas de WebKitGTK 2.54 (ver lib.rs). Es la misma versión que ya
+# usa Tauri en Linux; en el resto de plataformas no se compila.
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "2.0"
+
 # SetCurrentProcessExplicitAppUserModelID y el hook de la barra de título:
 # API de Win32, solo tiene sentido compilarlo en Windows (ver comentario
 # en [dependencies]). Mismas features, cero cambio de versiones.

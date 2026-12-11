@@ -16,6 +16,9 @@ import { useEffect, useRef } from "react";
  *  - Solo botón izquierdo; la zona de la barra de scroll (Chromium la reporta
  *    dentro del mismo elemento) se ignora para no pelear con el arrastre nativo
  *    de la propia barra.
+ *  - El arrastre se cierra también cuando el botón izquierdo ya no está
+ *    pulsado (`buttons`) o la ventana pierde el foco: soltar fuera de la
+ *    ventana no deja la banda scrolleando ni el cursor en grabbing.
  *  - `<img>`: el drag nativo de imágenes se anula (fantasma del navegador).
  *
  * Sin estado de React: todo vive en refs, así el arrastre no re-renderiza.
@@ -27,10 +30,27 @@ export function useDragScroll() {
   const state = useRef({ active: false, startX: 0, startScroll: 0, moved: false });
 
   useEffect(() => {
+    // Cierra el arrastre sin tocar `moved`: si el mouseup se perdió, el
+    // click de cierre tampoco llegará y el siguiente mousedown lo resetea.
+    const terminar = () => {
+      const s = state.current;
+      if (!s.active) return;
+      s.active = false;
+      ref.current?.classList.remove("is-dragging");
+    };
+
     const onMove = (e) => {
       const s = state.current;
       const el = ref.current;
       if (!s.active || !el) return;
+      // Soltar fuera de la ventana (o perder el foco) no siempre entrega el
+      // mouseup: sin este chequeo la banda seguiría scrolleando con solo
+      // mover el ratón y el cursor se quedaría en grabbing. `buttons` es la
+      // fuente fiable del estado real del botón.
+      if ((e.buttons & 1) === 0) {
+        terminar();
+        return;
+      }
       const dx = e.clientX - s.startX;
       // Todavía dentro del umbral: sin scroll y sin «movido» (el click cuenta).
       if (!s.moved && Math.abs(dx) < DRAG_THRESHOLD_PX) return;
@@ -40,21 +60,13 @@ export function useDragScroll() {
       el.scrollLeft = s.startScroll - dx;
     };
 
-    const onUp = () => {
-      const s = state.current;
-      if (!s.active) return;
-      s.active = false;
-      // `moved` queda armado hasta el click de cierre (se limpia ahí o en el
-      // siguiente mousedown): si el mouseup cae fuera de la ventana y el
-      // click nunca llega, el siguiente mousedown lo resetea igualmente.
-      ref.current?.classList.remove("is-dragging");
-    };
-
     window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    window.addEventListener("mouseup", terminar);
+    window.addEventListener("blur", terminar);
     return () => {
       window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("mouseup", terminar);
+      window.removeEventListener("blur", terminar);
     };
   }, []);
 

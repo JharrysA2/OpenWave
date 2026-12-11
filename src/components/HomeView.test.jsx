@@ -352,7 +352,7 @@ describe("HomeView — bandas horizontales", () => {
     const shelf = screen.getByTestId("grid-recents");
 
     fireEvent.mouseDown(shelf, { button: 0, clientX: 500 });
-    fireEvent.mouseMove(window, { clientX: 300 }); // dx = -200
+    fireEvent.mouseMove(window, { clientX: 300, buttons: 1 }); // dx = -200
     expect(shelf.scrollLeft).toBe(200);
     fireEvent.mouseUp(window);
 

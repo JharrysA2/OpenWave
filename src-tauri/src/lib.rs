@@ -301,17 +301,24 @@ fn log_app_handle(app: &tauri::AppHandle, mensaje: &str) {
     log_app_state(&app.state::<BackendState>(), mensaje);
 }
 
-/// WebKitGTK 2.54 compone solo las regiones «dañadas» de cada frame. En una
+/// WebKitGTK 2.54 repinta solo las regiones «dañadas» de cada frame. En una
 /// ventana con scrollers anidados (las bandas horizontales de Inicio) esa
-/// optimización deja zonas con el frame anterior: las tarjetas se cortan y el
-/// webview deja de reflejar los cambios aunque la app siga funcionando por
-/// dentro. Se apaga solo `UseDamagingInformationForCompositing`; Skia sigue
-/// activo porque es quien compone bien el blur del player bar.
+/// optimización deja zonas con el frame anterior: las tarjetas se cortan o
+/// desaparecen y el webview deja de reflejar los cambios aunque la app siga
+/// funcionando por dentro. Se apagan las dos mitades del daño: la composición
+/// por regiones del proceso web (`UseDamagingInformationForCompositing`) y la
+/// propagación de esas regiones a GTK (`PropagateDamagingInformation`). Skia
+/// sigue activo porque es quien compone bien el blur del player bar.
 ///
 /// La API de features se busca en caliente para no romper el arranque con
 /// WebKitGTK anteriores a 2.42.
 #[cfg(target_os = "linux")]
 fn desactivar_composicion_por_danos(window: &tauri::WebviewWindow) {
+    const FEATURES: [&str; 2] = [
+        "UseDamagingInformationForCompositing",
+        "PropagateDamagingInformation",
+    ];
+
     let resultado = window.with_webview(|platform| {
         use webkit2gtk::{glib::object::ObjectType, WebViewExt};
 
@@ -319,20 +326,22 @@ fn desactivar_composicion_por_danos(window: &tauri::WebviewWindow) {
             eprintln!("[openwave] WebKit sin settings: no se pudo ajustar el repintado");
             return;
         };
-        // SAFETY: `settings` vive hasta el final de la llamada y estamos en el
-        // hilo GTK que lo posee.
-        let desactivada = unsafe {
-            webkit_features::desactivar(
-                settings.as_ptr().cast(),
-                "UseDamagingInformationForCompositing",
-            )
-        };
-        eprintln!(
-            "[openwave] WebKit repintado por daños: {}",
+        let mut apagadas = Vec::new();
+        for feature in FEATURES {
+            // SAFETY: `settings` vive hasta el final de la llamada y estamos
+            // en el hilo GTK que lo posee.
+            let desactivada =
+                unsafe { webkit_features::desactivar(settings.as_ptr().cast(), feature) };
             if desactivada {
-                "desactivado"
+                apagadas.push(feature);
+            }
+        }
+        eprintln!(
+            "[openwave] WebKit repintado completo: {}",
+            if apagadas.is_empty() {
+                "no disponible".to_string()
             } else {
-                "no disponible"
+                apagadas.join(", ")
             }
         );
     });

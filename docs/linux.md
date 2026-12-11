@@ -407,9 +407,9 @@ Hecho y verificado en Linux (x86_64, sin tocar el flujo de Windows):
       `options=(!strip)`: el `strip` de makepkg rompe el Python pineado
       (aviso `.dynstr` y después `symbol lookup error`), así que el payload
       es el mismo que el del `.deb`, que ya funciona.
-      - Actual: `packaging/arch/openwave-1.3.2-15-x86_64.pkg.tar.zst`
+      - Actual: `packaging/arch/openwave-1.3.2-16-x86_64.pkg.tar.zst`
         (146,17 MiB, 9991 ficheros), SHA-256
-        `2e7b5362c98606aaa8206bcb3a7a844f6242c9cca6235b053ce2da311a6df240`.
+        `dbaeef665be6807fa4b12d24d09d9c036e5e90be2651fcc1bc3ab464eec08e6f`.
 
 Pendiente, en este orden:
 
@@ -503,13 +503,16 @@ backend sigan vivos. Es la misma regresión que documentan otros proyectos
 Tauri que usan WebKitGTK 2.54; no es un fallo del CSS de la Home.
 
 **Fix (2026-12-11)**: en el `setup` de Linux se obtienen los `WebKitSettings`
-del webview y se apaga **solo** `UseDamagingInformationForCompositing`. La
-feature se busca con `dlsym` (API de WebKitGTK 2.42+), así el binario sigue
-arrancando con versiones anteriores. No se toca `UseSkiaForComposition`: Skia
-sigue siendo necesario para el blur del player bar. Tampoco se apaga
-`PropagateDamagingInformation`; con la composición por daños desactivada el
-frame se recompone entero. El coste es pintar más píxeles por frame, aceptable
-frente a una ventana que deja de refrescarse.
+del webview y se apagan las dos mitades del daño:
+`UseDamagingInformationForCompositing` (la composición del proceso web) y
+`PropagateDamagingInformation` (las regiones que se le pasan a GTK). Con solo
+la primera apagada, el compositor rehacía el frame entero pero GTK seguía
+actualizando únicamente las regiones dañadas y las tarjetas desaparecían hasta
+el siguiente scroll. Las features se buscan con `dlsym` (API de WebKitGTK
+2.42+), así el binario sigue arrancando con versiones anteriores. No se toca
+`UseSkiaForComposition`: Skia sigue siendo necesario para el blur del player
+bar. El coste es pintar más píxeles por frame, aceptable frente a una ventana
+que deja de refrescarse.
 
 Además, `useDragScroll` cierra el arrastre si el botón izquierdo ya no está
 pulsado (`MouseEvent.buttons`) o la ventana pierde el foco. Antes, soltar

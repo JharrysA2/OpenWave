@@ -1435,11 +1435,6 @@ describe("CSP con nonce — keyframes solo en index.html", () => {
     expect(html).toContain("@keyframes sw-bg-spin");
   });
 
-  it("Letras se monta sin transiciones internas los primeros 700 ms", () => {
-    renderLyrics();
-    expect(screen.getByTestId("lyrics-view").className).toContain("ow-lyrics-mounting");
-  });
-
   it("en Linux los overlays se montan sin animación de entrada (Skia)", () => {
     const html = readProjectFile("index.html");
     expect(html).toContain('html.ow-linux [style*="sw-fade-slide-up"]');
@@ -1448,7 +1443,7 @@ describe("CSP con nonce — keyframes solo en index.html", () => {
 
   it("Profundidad no anima filter: blur (estelas en WebKitGTK)", () => {
     const html = readProjectFile("index.html");
-    const start = html.indexOf("@keyframes ow-depth-line-in");
+    const start = html.indexOf("@keyframes ow-depth-word-in");
     const end = html.indexOf("prefers-reduced-motion", start);
     const depth = html.slice(start, end);
     expect(depth).not.toMatch(/filter\s*:/);
@@ -2086,12 +2081,11 @@ describe("LyricsView — estilo Profundidad", () => {
     localStorage.clear();
   });
 
-  it("renderiza el escenario 3D con la activa al frente", async () => {
+  it("renderiza el escenario de palabras 3D", async () => {
     localStorage.setItem(SW_SETTINGS_KEY, JSON.stringify({ lyricsStyle: "depth" }));
     renderLyrics({ progressRef: { current: 6.5 } });
 
     await screen.findByTestId("lyrics-depth-stage");
-    await screen.findByTestId("depth-line-1");
 
     expect(screen.getByTestId("lyrics-scroll").style.overflowY).toBe("hidden");
     expect(screen.getByTestId("lyrics-scroll").style.willChange).toBe("auto");

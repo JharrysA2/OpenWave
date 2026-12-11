@@ -1,31 +1,31 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { COLORS } from "../../utils/theme";
-import { KaraokeWords } from "./KaraokeWords";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-const MAX_PREVIOUS = 5;
-
-// Slots del mod SpotyCraft (azimut, elevación). La línea activa elige uno al
-// azar y alterna de lado: una a la izquierda, la siguiente a la derecha.
-const LEFT_SLOTS = [
-  [-22, 7],
-  [-6, -12],
-  [-26, -8],
-  [-14, 14],
-  [-18, 0],
-  [-8, 9],
-];
-const RIGHT_SLOTS = [
-  [20, -4],
-  [16, 12],
-  [8, 4],
-  [26, 6],
-  [2, -16],
-  [12, -10],
+// Slots de la constelación: posiciones repartidas por el área de letras. Cada
+// palabra de una línea usa uno distinto, así que la composición cambia de una
+// línea a otra. La profundidad y el giro se calculan sobre la marcha.
+const WORD_SLOTS = [
+  { x: 22, y: 26, z: -40 },
+  { x: 40, y: 20, z: -10 },
+  { x: 62, y: 25, z: -65 },
+  { x: 78, y: 32, z: -25 },
+  { x: 26, y: 44, z: -80 },
+  { x: 49, y: 42, z: -20 },
+  { x: 73, y: 48, z: -55 },
+  { x: 22, y: 62, z: -15 },
+  { x: 39, y: 70, z: -70 },
+  { x: 59, y: 64, z: -30 },
+  { x: 78, y: 68, z: -90 },
+  { x: 50, y: 55, z: -45 },
 ];
 
-// Las líneas anteriores no se apilan: solo se ve la activa y las que están
-// cayendo. Las que ya estaban atrás al abrir la pantalla quedan ocultas.
-const STILL_OPACITY = [1, 0, 0, 0, 0, 0];
+const EXIT_MS = 900;
+const TRAIL_SIZE = 4;
+const TRAIL_OPACITY = [1, 0.7, 0.42, 0.2];
+
+// Recorrido equilibrado por los slots: arriba/abajo, izquierda/derecha. Cada
+// línea empieza en un punto distinto, así que la constelación cambia sin que
+// las primeras palabras se apilen en una esquina.
+const SLOT_ORDER = [0, 9, 4, 3, 7, 6, 1, 10, 5, 2, 8, 11];
 
 /** Respeta la preferencia del sistema, también en tests sin matchMedia. */
 function useReducedMotion() {
@@ -49,7 +49,7 @@ function useReducedMotion() {
   return reduced;
 }
 
-/** Tamaño del panel: la caída se mide sobre su caja real. */
+/** Tamaño del panel para limitar el cuerpo de letra en ventanas estrechas. */
 function useStageSize(ref) {
   const [size, setSize] = useState({ width: 0, height: 0 });
 
@@ -77,7 +77,6 @@ function useStageSize(ref) {
   return size;
 }
 
-/** Hash estable: la misma línea conserva su sitio entre renders y seek. */
 function hash32(text) {
   let h = 2166136261;
   for (let i = 0; i < text.length; i += 1) {
@@ -87,46 +86,136 @@ function hash32(text) {
   return h >>> 0;
 }
 
-/**
- * Sitio de aparición de una línea. Alterna izquierda/derecha por índice para
- * que dos líneas seguidas nunca se tapen y cada una caiga desde un lado.
- */
-function anchorFor(index, text) {
-  const side = index % 2 === 0 ? "left" : "right";
-  const slots = side === "left" ? LEFT_SLOTS : RIGHT_SLOTS;
-  const h = hash32(`${index}|${text || ""}`);
-  const [az] = slots[h % slots.length];
-  const mag = Math.min(26, Math.abs(az));
+function clamp(min, max, value) {
+  return Math.max(min, Math.min(max, value));
+}
 
-  // Bandas altas/bajas alternas: la activa nunca queda justo sobre el centro y
-  // la línea que cae viene de la banda contraria, así no se pisan.
-  const high = side === "left";
-  const top = high ? 30 + (((h >>> 16) % 100) / 100) * 8 : 62 + (((h >>> 16) % 100) / 100) * 8;
-
-  // El mod usa tilt 10–32°, pitch ±7° y roll ±4°. La activa lleva menos
-  // inclinación para que se lea; al caer se acerca a esos valores.
-  return {
-    side,
-    inset: 5 + (mag / 26) * 7 + (((h >>> 8) % 100) / 100) * 2 - 1,
-    top,
-    tilt: 18 + (((h >>> 24) % 100) / 100) * 8,
-    roll: (side === "left" ? 1 : -1) * (4 + (((h >>> 3) % 100) / 100) * 4),
-    pitch: 0,
-  };
+function splitWords(text) {
+  return String(text || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
 }
 
 /**
- * Estilo «Profundidad» cinematográfico: cada línea aparece grande en un lado
- * aleatorio de la pantalla; al dejar de ser la activa cae hacia el centro y
- * se aleja en 3D hasta desaparecer en el centro. Solo usa animaciones y
- * transiciones CSS; no hay rAF ni animación por fotograma.
+ * Reparte las palabras de una línea en slots únicos y calcula su tiempo de
+ * entrada (proporcional a los caracteres, igual que el reloj de la app).
+ */
+function buildWordLayout(line, lineIndex, nextTime) {
+  const words = splitWords(line?.text);
+  if (words.length === 0) return [];
+
+  const start = Number(line?.time) || 0;
+  const end = Number.isFinite(Number(nextTime)) ? Number(nextTime) : start + 5;
+  const duration = Math.max(end - start, 0.5);
+  const totalChars = words.reduce((sum, word) => sum + word.length, 0) || 1;
+  const startSlot = hash32(`${lineIndex}|${line?.text || ""}`) % WORD_SLOTS.length;
+  let charsBefore = 0;
+
+  return words.map((word, index) => {
+    const h = hash32(`${lineIndex}|${index}|${word}|${line?.text || ""}`);
+    const cycle = Math.floor(index / WORD_SLOTS.length);
+    const slotIndex = SLOT_ORDER[(startSlot + (index % WORD_SLOTS.length)) % WORD_SLOTS.length];
+    const slot = WORD_SLOTS[slotIndex];
+    const jitterX = (((h >>> 8) % 100) / 100) * 3 - 1.5;
+    const jitterY = (((h >>> 16) % 100) / 100) * 3 - 1.5;
+    const cycleX = cycle % 2 === 0 ? 0 : 3;
+    const cycleY = ((cycle % 3) - 1) * 3;
+    const x = slot.x + jitterX + cycleX;
+    const y = slot.y + jitterY + cycleY;
+    const ry = clamp(-18, 18, (50 - x) * 0.36 + ((((h >>> 24) % 100) / 100) * 4 - 2));
+    const rx = (((h >>> 4) % 100) / 100) * 4 - 2;
+    const rz = (((h >>> 12) % 100) / 100) * 5 - 2.5;
+    const time = start + (charsBefore / totalChars) * duration;
+    charsBefore += word.length;
+
+    return { word, index, x, y, z: slot.z, ry, rx, rz, time };
+  });
+}
+
+const DepthWord = React.memo(function DepthWord({
+  item,
+  fontPx,
+  age = 0,
+  isExiting,
+  animate,
+  reduced,
+  clickSeek,
+  onLineClick,
+}) {
+  const trail = TRAIL_OPACITY[Math.min(TRAIL_SIZE - 1, Math.max(0, age))];
+  const animation =
+    !animate || reduced
+      ? "none"
+      : isExiting
+        ? `ow-depth-word-out .38s cubic-bezier(.4,0,.2,1) ${Math.min(420, item.index * 35)}ms both`
+        : "ow-depth-word-in .52s cubic-bezier(.16,1,.3,1) both";
+
+  return (
+    <div
+      data-testid={isExiting ? `depth-exit-slot-${item.index}` : `depth-word-slot-${item.index}`}
+      aria-hidden={isExiting ? "true" : undefined}
+      className="ow-depth-word-slot"
+      style={{
+        position: "absolute",
+        left: `${item.x.toFixed(2)}%`,
+        top: `${item.y.toFixed(2)}%`,
+        transform: "translate(-50%, -50%)",
+        transformStyle: "preserve-3d",
+        zIndex: isExiting ? 8 - age : 20 - age,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        className="ow-depth-word-3d"
+        style={{
+          transform: `translateZ(${item.z}px) rotateX(${item.rx.toFixed(
+            2,
+          )}deg) rotateY(${item.ry.toFixed(2)}deg) rotateZ(${item.rz.toFixed(2)}deg)`,
+          transformStyle: "preserve-3d",
+          backfaceVisibility: "hidden",
+          opacity: trail,
+          transition: reduced ? "none" : "opacity .4s ease",
+        }}
+      >
+        <span
+          data-testid={isExiting ? `depth-exit-word-${item.index}` : `depth-word-${item.index}`}
+          className="ow-depth-word"
+          onClick={() => clickSeek && !isExiting && onLineClick?.(item.time)}
+          style={{
+            display: "inline-block",
+            fontSize: `${fontPx}px`,
+            fontWeight: 700,
+            lineHeight: 1,
+            letterSpacing: "-0.02em",
+            color: "#ffffff",
+            textShadow: "0 1px 2px rgba(0,0,0,.55)",
+            whiteSpace: "nowrap",
+            userSelect: "none",
+            cursor: clickSeek && !isExiting ? "pointer" : "default",
+            pointerEvents: clickSeek && !isExiting ? "auto" : "none",
+            animation,
+          }}
+        >
+          {item.word}
+        </span>
+      </div>
+    </div>
+  );
+});
+
+/**
+ * Estilo «Profundidad»: tipografía cinética palabra por palabra. Cada palabra
+ * aparece sola en un punto distinto del área de letras, con una inclinación 3D
+ * hacia el centro. Las palabras ya cantadas se quedan quietas formando una
+ * constelación; al cambiar de línea, la constelación anterior se aleja y se
+ * desvanece en grupo. Solo usa transform y opacity; no hay rAF ni filtros.
  */
 export function DepthLyricsStage({
   lyrics,
   currentLine,
   wordIdx,
   lyricsFontSize,
-  accentColor,
   animate,
   clickSeek,
   onLineClick,
@@ -134,51 +223,68 @@ export function DepthLyricsStage({
   const stageRef = useRef(null);
   const size = useStageSize(stageRef);
   const reduced = useReducedMotion();
-  const list = Array.isArray(lyrics) ? lyrics : [];
+  const list = useMemo(() => (Array.isArray(lyrics) ? lyrics : []), [lyrics]);
   const active =
     list.length > 0
       ? Math.max(0, Math.min(list.length - 1, currentLine >= 0 ? currentLine : 0))
       : -1;
+  const activeLine = active >= 0 ? list[active] : null;
+  const nextTime = active >= 0 ? list[active + 1]?.time : undefined;
 
-  // Líneas que han dejado de ser activas en esta sesión: caen con una
-  // animación CSS de 2,4 s. Las que ya estaban atrás al abrir la pantalla no
-  // se pintan, para que nunca haya una pila de líneas.
-  const listRef = useRef(list);
-  const [prevActive, setPrevActive] = useState(active);
-  const [falling, setFalling] = useState([]);
-  if (listRef.current !== list) {
-    // Canción nueva o letra recargada: no arrastrar caídas de la anterior.
-    listRef.current = list;
-    if (prevActive !== active) setPrevActive(active);
-    if (falling.length > 0) setFalling([]);
-  } else if (prevActive !== active) {
-    setPrevActive(active);
-    setFalling((prev) => {
-      const next = prev.filter((i) => i !== prevActive);
-      if (prevActive >= 0 && prevActive < list.length) next.push(prevActive);
-      return next.slice(-MAX_PREVIOUS);
-    });
+  const activeItems = useMemo(
+    () => (activeLine ? buildWordLayout(activeLine, active, nextTime) : []),
+    [active, activeLine, nextTime],
+  );
+
+  const visibleCount = reduced
+    ? activeItems.length
+    : wordIdx >= 0
+      ? Math.min(activeItems.length, wordIdx + 1)
+      : 0;
+  // Solo queda un rastro de las últimas palabras: la línea completa nunca se
+  // ve de golpe. La más reciente va al frente; las anteriores se apagan.
+  const trailStart = reduced ? 0 : Math.max(0, wordIdx - (TRAIL_SIZE - 1));
+  const trailItems = reduced ? activeItems : activeItems.slice(trailStart, visibleCount);
+
+  const prevRef = useRef({ line: active, count: visibleCount });
+  const [exiting, setExiting] = useState(null);
+
+  if (prevRef.current.line !== active) {
+    const prev = prevRef.current;
+    if (prev.line >= 0 && prev.count > 0 && animate && !reduced) {
+      setExiting({ line: prev.line, count: prev.count, token: `${prev.line}-${active}` });
+    }
+    prevRef.current = { line: active, count: visibleCount };
+  } else {
+    prevRef.current.count = visibleCount;
   }
+
+  if (exiting && (exiting.line === active || reduced || !animate)) {
+    setExiting(null);
+  }
+
+  useEffect(() => {
+    if (!exiting) return undefined;
+    const timer = setTimeout(() => setExiting(null), EXIT_MS);
+    return () => clearTimeout(timer);
+  }, [exiting]);
+
+  const exitingItems = useMemo(() => {
+    if (!exiting) return [];
+    const line = list[exiting.line];
+    if (!line) return [];
+    const layout = buildWordLayout(line, exiting.line, list[exiting.line + 1]?.time);
+    return layout.slice(Math.max(0, exiting.count - TRAIL_SIZE), exiting.count);
+  }, [exiting, list]);
 
   if (active < 0) return null;
 
-  const start = Math.max(0, active - MAX_PREVIOUS);
-  const indices = [];
-  for (let i = start; i <= active; i += 1) indices.push(i);
-
   const basePx = parseFloat(lyricsFontSize) || 36;
-  // Grande, pero con tope en ventanas estrechas para que la línea no se
-  // convierta en una columna de dos palabras.
-  const activePx =
-    Math.round(
-      Math.min(
-        basePx * 1.75,
-        size.width > 0 ? size.width * 0.095 : Infinity,
-        size.height > 0 ? size.height * 0.13 : Infinity,
-      ) * 10,
-    ) / 10;
-  const stillPx = Math.round(basePx * 1.1 * 10) / 10;
-  const blockWidth = size.width > 0 ? Math.min(size.width * 0.54, 760) : 0;
+  const baseWordPx = Math.min(basePx * 1.7, size.width > 0 ? size.width * 0.145 : Infinity);
+  const fontFor = (word) => {
+    const scale = Math.max(0.6, 1 - Math.max(0, word.length - 7) * 0.055);
+    return Math.round(baseWordPx * scale * 10) / 10;
+  };
 
   return (
     <div
@@ -188,161 +294,53 @@ export function DepthLyricsStage({
       style={{
         position: "absolute",
         inset: 0,
-        // Sin overflow: el contenedor de letras ya recorta; `overflow:hidden`
-        // aquí forzaba a CSS a aplanar el contexto 3D y la perspectiva de las
-        // líneas se perdía.
-        perspective: "800px",
+        perspective: "1100px",
         perspectiveOrigin: "50% 50%",
         transformStyle: "preserve-3d",
         pointerEvents: "none",
         zIndex: 1,
       }}
     >
-      {/* Viñeta: cierra los bordes y deja el vídeo visible en el centro. */}
+      {/* Viñeta suave: separa la constelación del vídeo sin taparlo. */}
       <div
         aria-hidden="true"
+        className="ow-depth-vignette"
         style={{
           position: "absolute",
           inset: 0,
           pointerEvents: "none",
           background:
-            "radial-gradient(ellipse at 50% 50%, transparent 16%, rgba(4,4,9,.16) 52%, rgba(4,4,9,.38) 86%, rgba(4,4,9,.52) 100%)",
+            "radial-gradient(ellipse at 50% 50%, transparent 26%, rgba(4,4,9,.16) 62%, rgba(4,4,9,.38) 100%)",
         }}
       />
 
-      {indices.map((i) => {
-        const line = list[i];
-        const d = active - i;
-        const isActive = d === 0;
-        const isFalling = !isActive && falling.includes(i) && !reduced;
-        const a = anchorFor(i, line.text);
-        const p = d / MAX_PREVIOUS;
+      {exitingItems.map((item) => (
+        <DepthWord
+          key={`exit-${exiting.line}-${exiting.token}-${item.index}`}
+          item={item}
+          fontPx={fontFor(item.word)}
+          age={Math.max(0, exiting.count - 1 - item.index)}
+          isExiting
+          animate={animate}
+          reduced={reduced}
+          clickSeek={false}
+          onLineClick={onLineClick}
+        />
+      ))}
 
-        // La caída termina en el centro exacto del panel. translateX se mide
-        // sobre el ancho del bloque (%), translateY y Z sobre la caja real.
-        let fallX = 16;
-        if (blockWidth > 0) {
-          const centerX =
-            a.side === "left"
-              ? (size.width * a.inset) / 100 + blockWidth / 2
-              : size.width - (size.width * a.inset) / 100 - blockWidth / 2;
-          fallX = ((size.width / 2 - centerX) / blockWidth) * 100;
-        } else {
-          fallX = a.side === "left" ? 16 : -16;
-        }
-        const fallY = size.height > 0 ? (0.5 - a.top / 100) * size.height : 0;
-
-        const ryBase = (a.side === "left" ? 1 : -1) * a.tilt;
-        const rzBase = a.roll;
-        const rxBase = a.pitch;
-
-        const stillScale = 1 - 0.45 * p;
-        const stillOpacity = STILL_OPACITY[d];
-        const stillX = fallX * p * 0.85;
-        const stillY = fallY * p;
-        const stillZ = -820 * Math.pow(p, 0.85);
-        const stillRy = (a.side === "left" ? 1 : -1) * (a.tilt + 14 * p);
-        const stillRz = a.roll * (1 + p);
-        const stillRx = a.pitch - 5 * p;
-
-        const fallRy = (a.side === "left" ? 1 : -1) * (a.tilt + 12);
-        const fallRz = a.roll + (a.side === "left" ? 7 : -7);
-
-        return (
-          <div
-            key={i}
-            data-testid={`depth-anchor-${i}`}
-            data-side={a.side}
-            className="ow-depth-anchor"
-            style={{
-              position: "absolute",
-              top: `${a.top.toFixed(2)}%`,
-              left: a.side === "left" ? `${a.inset.toFixed(2)}%` : "auto",
-              right: a.side === "right" ? `${a.inset.toFixed(2)}%` : "auto",
-              width: "min(54%, 760px)",
-              transform: "translateY(-50%)",
-              transformStyle: "preserve-3d",
-              textAlign: "center",
-              visibility: isActive || isFalling ? "visible" : "hidden",
-              pointerEvents: "none",
-              zIndex: 30 - d,
-            }}
-          >
-            <div
-              data-testid={`depth-line-${i}`}
-              className={`ow-depth-motion${isFalling ? " ow-depth-falling" : ""}`}
-              aria-hidden={isActive ? undefined : "true"}
-              onClick={() => clickSeek && isActive && onLineClick?.(line.time)}
-              style={{
-                position: "relative",
-                transformOrigin: "center center",
-                transform: isFalling
-                  ? undefined
-                  : `translate3d(${stillX.toFixed(2)}%, ${stillY.toFixed(
-                      2,
-                    )}px, ${stillZ.toFixed(2)}px) rotateX(${stillRx.toFixed(
-                      2,
-                    )}deg) rotateY(${stillRy.toFixed(2)}deg) rotateZ(${stillRz.toFixed(
-                      2,
-                    )}deg) scale(${stillScale.toFixed(3)})`,
-                opacity: isFalling ? undefined : stillOpacity,
-                backfaceVisibility: "hidden",
-                cursor: clickSeek && isActive ? "pointer" : "default",
-                pointerEvents: clickSeek && isActive ? "auto" : "none",
-                transition: reduced
-                  ? "none"
-                  : "transform .9s cubic-bezier(.22,.61,.36,1), opacity .9s ease",
-                // Variables para la animación de caída: arranca exactamente
-                // en el sitio/tilt de la línea activa y termina en el centro.
-                "--ow-fall-x": `${fallX.toFixed(2)}%`,
-                "--ow-fall-y": `${fallY.toFixed(2)}px`,
-                "--ow-fall-ry0": `${ryBase.toFixed(2)}deg`,
-                "--ow-fall-rz0": `${rzBase.toFixed(2)}deg`,
-                "--ow-fall-rx": `${rxBase.toFixed(2)}deg`,
-                "--ow-fall-ry1": `${fallRy.toFixed(2)}deg`,
-                "--ow-fall-rz1": `${fallRz.toFixed(2)}deg`,
-                animation: isFalling
-                  ? "ow-depth-fall 2.4s cubic-bezier(.25,.1,.25,1) forwards"
-                  : "none",
-              }}
-            >
-              <div
-                data-testid={`depth-text-${i}`}
-                className="ow-depth-text"
-                style={{
-                  fontSize: isActive || isFalling ? `${activePx}px` : `${stillPx}px`,
-                  fontWeight: 700,
-                  lineHeight: 1.08,
-                  letterSpacing: "-0.018em",
-                  textWrap: "balance",
-                  overflowWrap: "break-word",
-                  whiteSpace: "pre-wrap",
-                  color: isActive ? "#ffffff" : COLORS.textSecondary,
-                  // Sombra mínima: los text-shadow grandes se rasterizan como
-                  // un panel oscuro sobre la capa 3D en WebKitGTK (el "círculo"
-                  // rectangular que se veía detrás de la letra).
-                  textShadow: isActive ? "0 1px 2px rgba(0,0,0,.55)" : "none",
-                  animation:
-                    isActive && !reduced
-                      ? "ow-depth-line-in .7s cubic-bezier(.16,1,.3,1) both"
-                      : "none",
-                  userSelect: "none",
-                }}
-              >
-                {isActive && wordIdx >= 0 && animate ? (
-                  <KaraokeWords
-                    text={line.text}
-                    activeWordIdx={wordIdx}
-                    accentColor={accentColor}
-                  />
-                ) : (
-                  line.text || "\u00A0"
-                )}
-              </div>
-            </div>
-          </div>
-        );
-      })}
+      {trailItems.map((item) => (
+        <DepthWord
+          key={`word-${active}-${item.index}`}
+          item={item}
+          fontPx={fontFor(item.word)}
+          age={reduced ? 0 : wordIdx - item.index}
+          isExiting={false}
+          animate={animate}
+          reduced={reduced}
+          clickSeek={clickSeek}
+          onLineClick={onLineClick}
+        />
+      ))}
     </div>
   );
 }

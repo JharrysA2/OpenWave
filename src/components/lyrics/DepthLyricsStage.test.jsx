@@ -4,24 +4,21 @@ import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { DepthLyricsStage } from "./DepthLyricsStage";
 
 const LYRICS = [
-  { time: 1, text: "Linea uno" },
-  { time: 5, text: "Linea dos" },
-  { time: 9, text: "Linea tres" },
-  { time: 13, text: "Linea cuatro" },
-  { time: 17, text: "Linea cinco" },
-  { time: 21, text: "Linea seis" },
-  { time: 25, text: "Linea siete" },
+  { time: 1, text: "Me fallan los sistemas" },
+  { time: 5, text: "Soltaste mis cadenas" },
+  { time: 9, text: "Mirando tus ojeras" },
+  { time: 13, text: "Una dos tres cuatro cinco seis siete" },
 ];
 
 function renderStage(props = {}) {
   return render(
     <DepthLyricsStage
       lyrics={LYRICS}
-      currentLine={2}
-      wordIdx={-1}
+      currentLine={0}
+      wordIdx={2}
       lyricsFontSize="36px"
       accentColor="#a78bfa"
-      animate={false}
+      animate
       clickSeek
       onLineClick={() => {}}
       {...props}
@@ -39,133 +36,109 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("DepthLyricsStage — estilo Profundidad", () => {
-  it("la activa aparece grande, al frente y en un lado", () => {
+describe("DepthLyricsStage — palabras en constelación", () => {
+  it("muestra palabra por palabra, no la línea completa", () => {
     renderStage();
     const stage = screen.getByTestId("lyrics-depth-stage");
-    expect(stage.style.perspective).toBe("800px");
-    // `overflow:hidden` aquí aplanaba el contexto 3D; el recorte lo hace el
-    // contenedor de letras.
-    expect(stage.style.overflow).not.toBe("hidden");
+    expect(stage.style.perspective).toBe("1100px");
 
-    const active = screen.getByTestId("depth-line-2");
-    expect(active).toHaveTextContent("Linea tres");
-    expect(active.style.transform).toContain("translate3d(0.00%");
-    expect(active.style.transform).toContain("scale(1.000)");
-    // La línea izquierda gira su borde derecho (el del centro) hacia atrás.
-    expect(active.style.transform).toContain("rotateY(");
-    expect(active.style.transform).not.toContain("rotateY(-");
-    expect(active.style.opacity).toBe("1");
-    expect(active.style.filter).toBe("");
-    expect(active.style.animation).toBe("none");
-    // Nada de shadow grande: WebKitGTK lo rasteriza como un panel oscuro.
-    expect(screen.getByTestId("depth-text-2").style.textShadow).toBe("0 1px 2px rgba(0,0,0,.55)");
-
-    const text = screen.getByTestId("depth-text-2");
-    expect(text.style.fontSize).toBe("63px");
-    expect(text.style.animation).toContain("ow-depth-line-in");
-
-    // Índice par → izquierda/arriba; el anterior (impar) → derecha/abajo.
-    // Nunca comparten lado ni banda, así no se apilan en el centro.
-    const activeAnchor = screen.getByTestId("depth-anchor-2");
-    const previousAnchor = screen.getByTestId("depth-anchor-1");
-    expect(activeAnchor).toHaveAttribute("data-side", "left");
-    expect(previousAnchor).toHaveAttribute("data-side", "right");
-    expect(parseFloat(activeAnchor.style.top)).toBeLessThan(45);
-    expect(parseFloat(previousAnchor.style.top)).toBeGreaterThan(55);
+    expect(screen.getByTestId("depth-word-0")).toHaveTextContent("Me");
+    expect(screen.getByTestId("depth-word-1")).toHaveTextContent("fallan");
+    expect(screen.getByTestId("depth-word-2")).toHaveTextContent("los");
+    // La cuarta palabra todavía no se ha cantado.
+    expect(screen.queryByTestId("depth-word-3")).toBeNull();
+    // No hay una línea completa karaoke.
+    expect(screen.queryByTestId("depth-text-0")).toBeNull();
   });
 
-  it("las anteriores caen hacia el centro y se alejan en Z", () => {
-    renderStage();
-    const previous = screen.getByTestId("depth-line-1");
-    expect(previous).toHaveTextContent("Linea dos");
-    expect(previous.style.transform).toMatch(/translate3d\(-/);
-    expect(previous.style.transform).toContain("rotateY(");
-    expect(previous.style.transform).toMatch(/translate3d\([^)]*px, [^)]*-[0-9.]+px\)/);
-    expect(previous.style.opacity).toBe("0");
-    expect(previous.style.filter).toBe("");
-    expect(screen.getByTestId("depth-text-1").style.textShadow).toBe("none");
-    expect(previous.style.animation).toBe("none");
-    expect(screen.getByTestId("depth-anchor-1").style.visibility).toBe("hidden");
+  it("cada palabra ocupa un slot distinto y conserva su posición", () => {
+    const { rerender } = renderStage();
+    const slots = [0, 1, 2].map((i) => screen.getByTestId(`depth-word-slot-${i}`));
+    const positions = slots.map((el) => `${el.style.left}|${el.style.top}`);
+    expect(new Set(positions).size).toBe(3);
 
-    const text = screen.getByTestId("depth-text-1");
-    expect(text.style.fontSize).toBe("39.6px");
-    expect(text.style.animation).toBe("none");
-    expect(previous).toHaveAttribute("aria-hidden", "true");
-  });
+    const first = slots[0];
+    const left = first.style.left;
+    const top = first.style.top;
 
-  it("al cambiar de línea la anterior se traga en el agujero", () => {
-    const { rerender } = renderStage({ currentLine: 2 });
     rerender(
       <DepthLyricsStage
         lyrics={LYRICS}
-        currentLine={3}
-        wordIdx={-1}
+        currentLine={0}
+        wordIdx={1}
         lyricsFontSize="36px"
         accentColor="#a78bfa"
-        animate={false}
+        animate
+        clickSeek
+        onLineClick={() => {}}
+      />,
+    );
+    expect(screen.getByTestId("depth-word-slot-0").style.left).toBe(left);
+    expect(screen.getByTestId("depth-word-slot-0").style.top).toBe(top);
+    expect(screen.getByTestId("depth-word-0")).toBeInTheDocument();
+    expect(screen.getByTestId("depth-word-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("depth-word-2")).toBeNull();
+  });
+
+  it("mantiene solo un rastro de las últimas palabras, no la línea completa", () => {
+    renderStage({ currentLine: 3, wordIdx: 6 });
+    expect(screen.getByTestId("depth-word-6")).toHaveTextContent("siete");
+    expect(screen.getByTestId("depth-word-3")).toHaveTextContent("cuatro");
+    expect(screen.queryByTestId("depth-word-2")).toBeNull();
+    expect(screen.queryByTestId("depth-word-1")).toBeNull();
+    expect(screen.getByTestId("depth-word-slot-6").firstElementChild.style.opacity).toBe("1");
+    expect(screen.getByTestId("depth-word-slot-5").firstElementChild.style.opacity).toBe("0.7");
+  });
+
+  it("la palabra entra con una animación corta y sin filtros", () => {
+    renderStage();
+    const word = screen.getByTestId("depth-word-1");
+    expect(word.style.animation).toContain("ow-depth-word-in");
+    expect(word.style.filter).toBe("");
+    expect(parseFloat(word.style.fontSize)).toBeGreaterThan(40);
+
+    const slot = screen.getByTestId("depth-word-slot-1");
+    const transform = slot.firstElementChild.style.transform;
+    expect(transform).toContain("translateZ(");
+    expect(transform).toContain("rotateY(");
+  });
+
+  it("al cambiar de línea, la constelación anterior se despide en grupo", () => {
+    const { rerender } = renderStage({ currentLine: 0, wordIdx: 2 });
+    rerender(
+      <DepthLyricsStage
+        lyrics={LYRICS}
+        currentLine={1}
+        wordIdx={0}
+        lyricsFontSize="36px"
+        accentColor="#a78bfa"
+        animate
         clickSeek
         onLineClick={() => {}}
       />,
     );
 
-    const falling = screen.getByTestId("depth-line-2");
-    expect(falling.style.animation).toContain("ow-depth-fall");
-    expect(falling.style.getPropertyValue("--ow-fall-x")).not.toBe("");
-    expect(falling.style.getPropertyValue("--ow-fall-y")).not.toBe("");
-    expect(screen.getByTestId("depth-anchor-2").style.visibility).toBe("visible");
-    expect(screen.getByTestId("depth-text-2").style.fontSize).toBe("63px");
+    expect(screen.getByTestId("depth-exit-word-0")).toHaveTextContent("Me");
+    expect(screen.getByTestId("depth-exit-word-1")).toHaveTextContent("fallan");
+    expect(screen.getByTestId("depth-exit-word-2")).toHaveTextContent("los");
+    expect(screen.getByTestId("depth-exit-word-0").style.animation).toContain("ow-depth-word-out");
 
-    // La nueva activa entra en el lado contrario y con su animación de humo.
-    expect(screen.getByTestId("depth-anchor-3")).toHaveAttribute("data-side", "right");
-    expect(screen.getByTestId("depth-text-3").style.animation).toContain("ow-depth-line-in");
+    // La línea nueva ya puede entrar mientras la anterior se va.
+    expect(screen.getByTestId("depth-word-0")).toHaveTextContent("Soltaste");
+    expect(screen.queryByTestId("depth-word-1")).toBeNull();
   });
 
-  it("la línea derecha gira el borde izquierdo hacia el centro", () => {
-    renderStage({ currentLine: 3 });
-    const transform = screen.getByTestId("depth-line-3").style.transform;
-    expect(transform).toContain("rotateY(-");
-  });
-
-  it("no pinta más atrás del límite de cinco anteriores", () => {
-    renderStage({ currentLine: 6 });
-    expect(screen.queryByTestId("depth-line-0")).toBeNull();
-    expect(screen.getByTestId("depth-line-1")).toBeInTheDocument();
-    expect(screen.getByTestId("depth-line-6")).toBeInTheDocument();
-  });
-
-  it("cada línea conserva su sitio entre renders (ancla estable)", () => {
-    const { unmount } = renderStage({ currentLine: 2 });
-    const first = screen.getByTestId("depth-anchor-2");
-    const top = first.style.top;
-    const left = first.style.left;
-    const text = screen.getByTestId("depth-line-1").style.transform;
-    unmount();
-
-    renderStage({ currentLine: 2 });
-    const second = screen.getByTestId("depth-anchor-2");
-    expect(second.style.top).toBe(top);
-    expect(second.style.left).toBe(left);
-    expect(screen.getByTestId("depth-line-1").style.transform).toBe(text);
-  });
-
-  it("la activa se monta con karaoke cuando toca", () => {
-    renderStage({ wordIdx: 1, animate: true });
-    const active = screen.getByTestId("depth-text-2");
-    expect(active.textContent).toBe("Linea tres");
-    expect(active.querySelectorAll("span").length).toBeGreaterThan(0);
-  });
-
-  it("clic en la línea activa pide el seek", () => {
+  it("clic en una palabra busca su instante dentro de la línea", () => {
     const onLineClick = vi.fn();
     renderStage({ onLineClick });
-    fireEvent.click(screen.getByTestId("depth-line-1"));
-    expect(onLineClick).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByTestId("depth-line-2"));
-    expect(onLineClick).toHaveBeenCalledWith(9);
+    fireEvent.click(screen.getByTestId("depth-word-1"));
+    expect(onLineClick).toHaveBeenCalledTimes(1);
+    const time = onLineClick.mock.calls[0][0];
+    expect(time).toBeGreaterThan(LYRICS[0].time);
+    expect(time).toBeLessThan(LYRICS[1].time);
   });
 
-  it("respeta reduced motion: sin entrada, caída, transición ni blur", () => {
+  it("respeta reduced motion: todas las palabras, quietas y sin despedida", () => {
     vi.stubGlobal(
       "matchMedia",
       vi.fn(() => ({
@@ -174,23 +147,25 @@ describe("DepthLyricsStage — estilo Profundidad", () => {
         removeEventListener: () => {},
       })),
     );
-    const { rerender } = renderStage({ currentLine: 2 });
-    expect(screen.getByTestId("depth-text-2").style.animation).toBe("none");
-    expect(screen.getByTestId("depth-line-2").style.transition).toBe("none");
-    expect(screen.getByTestId("depth-line-1").style.filter).toBe("");
+    const { rerender } = renderStage({ currentLine: 0, wordIdx: 0 });
+    expect(screen.getByTestId("depth-word-0")).toBeInTheDocument();
+    expect(screen.getByTestId("depth-word-1")).toBeInTheDocument();
+    expect(screen.getByTestId("depth-word-2")).toBeInTheDocument();
+    expect(screen.getByTestId("depth-word-0").style.animation).toBe("none");
 
     rerender(
       <DepthLyricsStage
         lyrics={LYRICS}
-        currentLine={3}
-        wordIdx={-1}
+        currentLine={1}
+        wordIdx={0}
         lyricsFontSize="36px"
         accentColor="#a78bfa"
-        animate={false}
+        animate
         clickSeek
         onLineClick={() => {}}
       />,
     );
-    expect(screen.getByTestId("depth-line-2").style.animation).toBe("none");
+    expect(screen.queryByTestId("depth-exit-word-0")).toBeNull();
+    expect(screen.getByTestId("depth-word-0")).toHaveTextContent("Soltaste");
   });
 });

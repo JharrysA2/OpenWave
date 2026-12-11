@@ -1540,34 +1540,31 @@ puerto libre para el siguiente arranque.
   el backend: una reapertura inmediata arranca en vez de enfocar una ventana
   que ya no existe.
 
-## 13. Letras «Profundidad» (3D, opt-in, 2026-11-27)
+## 13. Letras «Profundidad» palabra por palabra (3D, opt-in, 2026-12-10)
 
-Estilo alternativo al scroller clásico. La línea activa aparece grande en un
-lateral; al cambiar de línea, la anterior cae hacia el centro con
-`perspective`, `translate3d`, `rotateX/Y/Z`, escala y opacidad; no es un motor
-3D ni duplica el vídeo.
+Estilo alternativo al scroller clásico. Cada palabra aparece sola en un slot
+distinto del área de letras, con perspectiva, `translate3d`, `rotateX/Y/Z`,
+escala y opacidad; las últimas palabras cantadas forman un rastro de cuatro y
+la línea anterior se despide en grupo. No es un motor 3D ni duplica el vídeo.
 
-- **Sin rAF**: entrada de 700 ms y caída de 2,4 s son animaciones CSS. El
-  karaoke sigue usando su reloj actual. Sin `filter: blur()` ni `will-change`
-  en las líneas: WebKitGTK 2.54.1 dejaba copias fantasma al mover una capa con
-  filtro; entrada y caída usan solo `transform` y `opacity`. El `text-shadow`
-  grande (10–14 px + glow de 34/90 px) también se rasterizaba como un panel
-  oscuro sobre la capa 3D; queda una sombra mínima de 1 px. En Linux la
-  caída usa `ow-depth-fall-2d` (translate/scale/rotate 2D): TextureMapper deja
-  estelas al mover capas 3D; la línea activa conserva su perspectiva 3D
-  estática, que no se anima.
-- **Solo activa + hasta 5 líneas en caída**; las líneas anteriores que ya
-  estaban atrás al abrir la pantalla no se pintan. El blur se limita a 3 px y
-  solo al final de la caída.
+- **Sin rAF**: cada palabra entra con una animación CSS de 520 ms y la salida
+  de la línea es de 380 ms con un pequeño escalonado. El reloj de palabras
+  sigue usando el reloj actual de la app.
+- **Hasta 12 slots por línea**, elegidos sin repetir con un hash estable
+  (misma canción + seek = misma composición). La palabra activa se revela con
+  el `wordIdx`; las futuras no se montan y solo queda un rastro de las cuatro
+  últimas, con opacidad decreciente.
+- **Sin `filter`, `will-change` ni `text-shadow` grande**: entrada y salida
+  usan solo `transform` y `opacity`, y una sombra de 1 px. Evita las estelas y
+  el panel oscuro que dejaba WebKitGTK al rasterizar filtros sobre capas 3D.
 - **Sin blur del fondo**: la viñeta es un `radial-gradient`; el vídeo/portada
   se queda tal cual.
 - **Vídeo al cambiar de estilo**: el `<video>` se recrea (`key` por
-  `lyricsStyle`) y el sincronizador lo recoloca en el segundo del audio. Evita
-  que WebKitGTK deje el pipeline congelado al recomponer la capa 3D.
-- `prefers-reduced-motion` desactiva entrada, caída, blur y transiciones; queda
-  la línea activa y el estilo Lista sigue disponible.
+  `lyricsStyle`) y el sincronizador lo recoloca en el segundo del audio.
+- `prefers-reduced-motion` muestra todas las palabras de la línea, quietas y
+  sin entrada/salida; el estilo Lista sigue disponible.
 - **Medición pendiente** en la iGPU: reposo, reproducción con vídeo, cambio de
-  línea y resize. Hasta tener la cifra, el estilo queda opt-in y no se activa
+  palabra y resize. Hasta tener la cifra, el estilo queda opt-in y no se activa
   por defecto.
 
 ## Regla de oro

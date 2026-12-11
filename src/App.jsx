@@ -923,6 +923,7 @@ function AppInner() {
             onMoveDown={moveDown}
             onMoveInQueue={moveInQueue}
             streamCacheRef={streamCacheRef}
+            downloaded={downloadedIds.has(currentSong?.videoId)}
             topOffset={customTitleBar ? 32 : 0}
           />
         </Suspense>

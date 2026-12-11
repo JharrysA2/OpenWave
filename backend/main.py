@@ -238,6 +238,7 @@ app.add_middleware(
     allow_origins=list(_ORIGENES_CORS),
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Range", "Accept-Ranges", "Content-Length"],
     allow_credentials=True,
 )
 app.add_middleware(SlowAPIMiddleware)

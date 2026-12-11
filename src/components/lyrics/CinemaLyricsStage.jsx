@@ -122,13 +122,27 @@ function CinemaTextCopy({ rows, wordIdx, className, current = false, testWords =
   );
 }
 
-function CinemaLine({ visual, active, clickSeek, onSeek, lite, motion }) {
+function CinemaLine({
+  visual,
+  active,
+  clickSeek,
+  onSeek,
+  lite,
+  motion,
+  beatEnabled = false,
+  beatPulse = 0,
+  beatStrength = 0,
+}) {
   const { index, rows, words, wordIdx, mode, layout, time } = visual;
   const repeated = hasRepetition(words);
   const glitch = active && motion && !lite && cinemaHasGlitch(index);
   const visibleText = words.slice(0, Math.max(0, wordIdx + 1)).join(" ");
   const pulseRef = useRef(null);
-  const pulse = motion && !lite && mode !== "void";
+  const beatRef = useRef(null);
+  // Con el rebote por beat, el pulso por palabra sobra: competirían dos
+  // transformaciones sobre la misma línea. La animación de la palabra
+  // actual (cromado/entrada) se conserva.
+  const pulse = motion && !lite && mode !== "void" && !beatEnabled;
 
   useEffect(() => {
     if (!pulse || !pulseRef.current?.getAnimations) return;
@@ -140,6 +154,25 @@ function CinemaLine({ visual, active, clickSeek, onSeek, lite, motion }) {
       }
     });
   }, [pulse, index, wordIdx]);
+
+  useEffect(() => {
+    if (!active || !beatEnabled || !motion || lite || !beatPulse) return;
+    if (!beatRef.current?.getAnimations) return;
+    // La animación ya está montada en pausa (así no pulsa al aparecer la
+    // línea); cada beat la reinicia. El CSS lee --cinema-beat-strength.
+    beatRef.current.getAnimations().forEach((animation) => {
+      if (animation.animationName === "cinema-line-beat") {
+        animation.cancel();
+        animation.play();
+      }
+    });
+  }, [beatPulse, active, beatEnabled, motion, lite]);
+
+  const beatStyle = beatEnabled
+    ? {
+        "--cinema-beat-strength": String(Math.max(0.35, Math.min(1, Number(beatStrength) || 0))),
+      }
+    : undefined;
   const copies = (
     <>
       {!lite && mode !== "void" && (
@@ -221,13 +254,19 @@ function CinemaLine({ visual, active, clickSeek, onSeek, lite, motion }) {
               }}
             >
               <div
-                className="cinema-line-scale"
-                style={{
-                  "--cinema-scale-x": layout.scaleX,
-                  "--cinema-font-size": `${layout.fontSize}px`,
-                }}
+                ref={beatRef}
+                className={`cinema-line-beat ${beatEnabled ? "is-beating" : ""}`}
+                style={beatStyle}
               >
-                <div className="cinema-type-stack">{copies}</div>
+                <div
+                  className="cinema-line-scale"
+                  style={{
+                    "--cinema-scale-x": layout.scaleX,
+                    "--cinema-font-size": `${layout.fontSize}px`,
+                  }}
+                >
+                  <div className="cinema-type-stack">{copies}</div>
+                </div>
               </div>
             </button>
           </div>
@@ -256,6 +295,9 @@ export function CinemaLyricsStage({
   showTitle = false,
   onTitleDone,
   lite = false,
+  beatEnabled = false,
+  beatPulse = 0,
+  beatStrength = 0,
 }) {
   const stageRef = useRef(null);
   const measureRef = useRef(null);
@@ -428,6 +470,9 @@ export function CinemaLyricsStage({
             onSeek={onSeek}
             lite={lite}
             motion={motion}
+            beatEnabled={beatEnabled}
+            beatPulse={beatPulse}
+            beatStrength={beatStrength}
           />
           <p className="cinema-sr-only" aria-live="off">
             {words.slice(0, Math.max(0, activeWord + 1)).join(" ")}

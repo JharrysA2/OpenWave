@@ -159,6 +159,23 @@ describe("LyricsView — integración Cine", () => {
     expect(screen.queryByTestId("cinema-stage")).not.toBeInTheDocument();
   });
 
+  it("el interruptor de rebote solo aparece con Cine y se guarda", async () => {
+    saveSettings({ lyricsStyle: "cinema" });
+    renderLyrics({ progressRef: { current: 1.5 } });
+    await screen.findByTestId("cinema-stage");
+
+    fireEvent.click(screen.getByTitle("Configuración de letras"));
+    fireEvent.click(await screen.findByText("Apariencia"));
+
+    const toggle = await screen.findByRole("switch", { name: "Rebote al ritmo" });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(toggle);
+    expect(JSON.parse(localStorage.getItem(SW_SETTINGS_KEY) || "{}").lyricsCinemaBeat).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Lista" }));
+    expect(screen.queryByRole("switch", { name: "Rebote al ritmo" })).not.toBeInTheDocument();
+  });
+
   it("el modal ⋮ cambia a Cine y lo persiste", async () => {
     saveSettings({ lyricsStyle: "list" });
     renderLyrics({ progressRef: { current: 1.5 } });

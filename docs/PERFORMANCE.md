@@ -975,6 +975,33 @@ solo en la palabra activa, transición de peso del karaoke a 0 (queda el fade de
 color) y lente de línea de .3 s a .2 s.
 
 
+### 9.8 Rebote al ritmo en Cine (2026-12-11)
+
+La línea activa de Cine rebota con el beat si el ajuste «Rebote al ritmo»
+está activo (por defecto sí, solo con Cine). El análisis es local y se hace
+sobre una **copia oculta** del audio, no sobre el `<audio>` principal:
+
+- El `<audio>` principal tiene fuentes cross-origin (URL directa de YouTube o
+  el proxy en `127.0.0.1:8765`). Pasarlo por `createMediaElementSource` sin
+  CORS haría que Web Audio entregue **silencio** y dejaría la app muda. Por eso
+  no se toca.
+- La copia es un `Audio` creado con `crossOrigin="anonymous"` que pide la
+  canción al backend (`/stream/play` o `/stream/{id}` en descargas), se
+  sincroniza con el reloj del reproductor y conecta su fuente **solo al
+  AnalyserNode**, nunca a `destination`: no suena.
+- El detector mide la energía de 40–170 Hz, exige un ataque (subida) sobre un
+  umbral adaptativo y usa un refractario de 260 ms. Devuelve fuerza 0–1; el
+  CSS la usa para modular el rebote de la línea.
+- Latencia típica: ventana de FFT + lectura de 30 ms + frame de React/CSS,
+  ~30–70 ms. La copia añade el desfase de sincronía con el audio principal
+  (se corrige si supera 0,2 s); si se busca mucho, el beat puede tardar un
+  instante en reengancharse.
+- Se enciende solo con Cine visible, Animación activa, sin `lite`, con la
+  ventana visible y sin overlays. El `AudioContext` se crea una vez; la copia
+  se destruye al cerrar Cine. El coste es una segunda decodificación de audio
+  (y una segunda petición al proxy en canciones online); en descargas la copia
+  es el MP3 local y funciona sin red.
+
 ## 10. Task Manager: un solo grupo «OpenWave» (paquete sparse de identidad, plan C)
 
 **Problema.** El Administrador de Tareas agrupaba al proceso principal en

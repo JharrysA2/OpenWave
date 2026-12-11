@@ -27,6 +27,8 @@ export const DEFAULT_SETTINGS = {
   lyricsVisible: true,
   // Estilo de la pantalla de letras: lista karaoke o escenario Cine.
   lyricsStyle: "list",
+  // Rebote de la línea activa con el beat (solo Cine).
+  lyricsCinemaBeat: true,
   lyricsFontSize: "medium",
   lyricsScrollResume: 3,
   showProgressTime: true,

@@ -111,11 +111,24 @@
 }
 
 .cinema-line-motion.is-active {
-  animation: cinema-line-in 0.36s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: cinema-line-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .cinema-line-motion.is-exiting {
   animation: cinema-line-out 0.2s cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+/* Rebote por beat: la animación está montada en pausa para que la línea no
+   pulse al aparecer; el efecto de CinemaLine la reinicia en cada golpe. */
+.cinema-line-beat {
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 62%;
+}
+
+.cinema-line-beat.is-beating {
+  animation: cinema-line-beat 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-play-state: paused;
 }
 
 .cinema-word-pulse {
@@ -500,13 +513,33 @@
 }
 
 @keyframes cinema-line-in {
-  from {
+  0% {
     opacity: 0;
-    transform: translateY(0.08em) scaleY(0.96);
+    transform: translateY(0.14em) scaleY(0.82);
   }
-  to {
+  45% {
+    opacity: 1;
+    transform: translateY(-0.045em) scaleY(1.035);
+  }
+  70% {
+    transform: translateY(0.012em) scaleY(0.99);
+  }
+  100% {
     opacity: 1;
     transform: translateY(0) scaleY(1);
+  }
+}
+
+@keyframes cinema-line-beat {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  35% {
+    transform: translateY(calc(-0.035em * var(--cinema-beat-strength, 0.6)))
+      scale(calc(1 + 0.03 * var(--cinema-beat-strength, 0.6)));
+  }
+  100% {
+    transform: translateY(0) scale(1);
   }
 }
 

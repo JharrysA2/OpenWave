@@ -43,6 +43,7 @@ import { useSettings } from "../contexts/useSettings";
 import { useOverlayLayer, useOverlayActive } from "../hooks/useOverlayLayer";
 import { useEscClose } from "../hooks/useEscape";
 import { usePerformance } from "../contexts/PerformanceContext";
+import { useBeatPulse } from "../hooks/useBeatPulse";
 
 // dnd-kit: Drag & Drop para reordenar cola
 import {
@@ -1290,6 +1291,26 @@ function LyricsSettingsModal({
                 </button>
               </div>
             </div>
+            {settings.lyricsStyle === "cinema" && (
+              <div style={rowStyle}>
+                <div>
+                  <div style={labelStyle}>Rebote al ritmo</div>
+                  <div style={descStyle}>La línea activa rebota con el beat</div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={settings.lyricsCinemaBeat !== false}
+                  aria-label="Rebote al ritmo"
+                  onClick={() =>
+                    updateSetting("lyricsCinemaBeat", settings.lyricsCinemaBeat === false)
+                  }
+                  style={toggleStyle(settings.lyricsCinemaBeat !== false)}
+                >
+                  <div style={toggleKnob(settings.lyricsCinemaBeat !== false)} />
+                </button>
+              </div>
+            )}
             <div style={rowStyle}>
               <div>
                 <div style={labelStyle}>Tamaño</div>
@@ -1454,6 +1475,7 @@ export function LyricsView({
   onRemoveFromQueue,
   onMoveInQueue,
   streamCacheRef,
+  downloaded = false,
   topOffset = 32,
 }) {
   const { settings, updateSetting } = useSettings();
@@ -2535,6 +2557,22 @@ export function LyricsView({
   const cinemaPanelHidden = showCinemaStage && !cinemaPanelOpen;
   const defaultVideoLeft = cinemaPanelHidden ? 0 : 380;
   const cinemaLite = !animOn || !blurOn || solidOn;
+  // Rebote de Cine: solo con Cine visible, animación activa y el ajuste
+  // encendido. El análisis es local (Web Audio), sin red.
+  const cinemaBeatOn =
+    showCinemaStage &&
+    settings.lyricsCinemaBeat !== false &&
+    settings.lyricsAnimate !== false &&
+    !cinemaLite &&
+    !sleeping &&
+    visible &&
+    !overlayOpen;
+  const { pulse: cinemaBeatPulse, strength: cinemaBeatStrength } = useBeatPulse({
+    audioRef,
+    enabled: cinemaBeatOn,
+    videoId: song?.videoId || "",
+    downloaded,
+  });
   // El vídeo ocupa la capa 1 (en vez de la portada) cuando está listo.
   const videoActivo = !solidOn && !sleeping && isVideoReady(videoState);
 
@@ -3268,6 +3306,9 @@ export function LyricsView({
             showTitle={showCinemaTitle}
             onTitleDone={handleCinemaTitleDone}
             lite={cinemaLite}
+            beatEnabled={cinemaBeatOn}
+            beatPulse={cinemaBeatPulse}
+            beatStrength={cinemaBeatStrength}
           />
         ) : (
           <div

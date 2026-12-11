@@ -31,6 +31,28 @@ describe("PageApariencia — estilo de letras", () => {
   });
 });
 
+describe("PageApariencia — rebote al ritmo", () => {
+  it("solo aparece con Cine y se guarda", () => {
+    render(
+      <SettingsProvider>
+        <PageApariencia section="lyrics" neonColor="#a78bfa" />
+      </SettingsProvider>,
+    );
+
+    expect(screen.queryByRole("switch", { name: "Rebote al ritmo" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cine" }));
+    const toggle = screen.getByRole("switch", { name: "Rebote al ritmo" });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.click(toggle);
+    expect(JSON.parse(localStorage.getItem(SW_SETTINGS_KEY) || "{}").lyricsCinemaBeat).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Lista" }));
+    expect(screen.queryByRole("switch", { name: "Rebote al ritmo" })).not.toBeInTheDocument();
+  });
+});
+
 describe("PageApariencia — letra visible", () => {
   it("el interruptor de la sección Letras guarda lyricsVisible", () => {
     render(

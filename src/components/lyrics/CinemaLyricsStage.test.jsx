@@ -104,6 +104,23 @@ describe("CinemaLyricsStage", () => {
     expect(stage.firstElementChild).toBe(fondo);
   });
 
+  it("marca la línea activa con el rebote y la fuerza del beat", () => {
+    const { container } = renderStage({
+      beatEnabled: true,
+      beatPulse: 2,
+      beatStrength: 0.8,
+    });
+
+    const beat = container.querySelector(".cinema-line-beat.is-beating");
+    expect(beat).toBeTruthy();
+    expect(beat.style.getPropertyValue("--cinema-beat-strength")).toBe("0.8");
+  });
+
+  it("sin rebote activo no monta la animación de beat", () => {
+    const { container } = renderStage({ beatEnabled: false, beatPulse: 3 });
+    expect(container.querySelector(".cinema-line-beat.is-beating")).toBeNull();
+  });
+
   it("con wordIdx -1 enseña la primera palabra en vez de una línea en blanco", () => {
     renderStage({ wordIdx: -1 });
 

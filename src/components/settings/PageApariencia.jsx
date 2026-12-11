@@ -300,6 +300,21 @@ export function PageApariencia({ neonColor, section = "all" }) {
                 />
               }
             />
+            {settings.lyricsStyle === "cinema" && (
+              <SettingRow
+                icon={Ic.music}
+                label={t.lyricsCinemaBeat}
+                desc={t.lyricsCinemaBeatDesc}
+                right={
+                  <SettingsToggle
+                    value={settings.lyricsCinemaBeat !== false}
+                    onChange={(v) => updateSetting("lyricsCinemaBeat", v)}
+                    accent={accent}
+                    aria-label={t.lyricsCinemaBeat}
+                  />
+                }
+              />
+            )}
             <SettingRow
               icon={Ic.music}
               label={t.lyricsAnimate}

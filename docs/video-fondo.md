@@ -24,14 +24,18 @@ que nunca se oyen dos pistas a la vez.
   dejar hueco en ningún eje y lo que sobra se recorta —sin franjas negras ni del
   reproductor ni del fichero—. Un clip panorámico recorta los lados; uno
   vertical, arriba y abajo.
+  - En el estilo **Cine** el panel arranca oculto. «Mostrar/Ocultar portada» lo
+    anima entre 380 y 0 px; el vídeo sigue el borde durante toda la transición
+    porque la columna de letras se observa con `ResizeObserver`.
   - Ojo: un `<video>` es un elemento **reemplazado**. Con `top/bottom/left/right`
     no se estira: se queda en su tamaño intrínseco (1920×816, por ejemplo) y
     deja el fondo a la vista. Su caja necesita `width`/`height` explícitos.
   - No hay trabajo por fotograma: `object-fit`/`object-position` son de
     composición, y no se consulta la relación de aspecto del fichero.
   - El borde izquierdo sale del ancho real de la columna de letras (medido antes
-    del primer pintado y al redimensionar), con los 380 px del panel como
-    respaldo: el clip nunca lo tapa.
+    del primer pintado, al redimensionar y en cada paso del panel mediante
+    `ResizeObserver`), con 380 px o 0 px como respaldo según el panel esté
+    visible u oculto: el clip nunca lo tapa.
 - **Los botones de arriba (⋮ y cerrar) llevan su propio cristal** (`blur(6px)`):
   están dentro del área del vídeo y el clip se mueve detrás.
 - **Sin vídeo no hay cristal por pieza**: con la portada difuminada de fondo

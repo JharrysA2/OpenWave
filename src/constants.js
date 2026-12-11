@@ -25,6 +25,8 @@ export const DEFAULT_SETTINGS = {
   lyricsVideoBg: false,
   // La letra se puede ocultar para dejar solo el vídeo/portada de fondo.
   lyricsVisible: true,
+  // Estilo de la pantalla de letras: lista karaoke o escenario Cine.
+  lyricsStyle: "list",
   lyricsFontSize: "medium",
   lyricsScrollResume: 3,
   showProgressTime: true,

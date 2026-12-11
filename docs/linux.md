@@ -407,6 +407,9 @@ Hecho y verificado en Linux (x86_64, sin tocar el flujo de Windows):
       `options=(!strip)`: el `strip` de makepkg rompe el Python pineado
       (aviso `.dynstr` y después `symbol lookup error`), así que el payload
       es el mismo que el del `.deb`, que ya funciona.
+      - Actual: `packaging/arch/openwave-1.3.2-13-x86_64.pkg.tar.zst`
+        (146,16 MiB, 9991 ficheros), SHA-256
+        `9c9d372128f4ed052bf8d087a00aa84c645cc5d7c00038092edb8ab0c88fb406`.
 
 Pendiente, en este orden:
 

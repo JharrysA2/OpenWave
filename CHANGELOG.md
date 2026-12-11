@@ -8,6 +8,7 @@ proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/spec/v2.0.
 
 ### Añadido
 
+- **Estilo de letras «Cine» con panel de portada opcional.** El nuevo estilo monta el escenario tipográfico solo cuando la letra trae tiempos; sin sincronía se mantiene la lista normal. Se elige entre Lista y Cine en Ajustes → Apariencia → Letras y en ⋮ → Apariencia, usa el acento, tamaño, animación, clic y modo `lite` de Letras, muestra el título al empezar la canción y no al entrar a mitad ni al buscar. En Cine el panel de portada arranca oculto, se abre o cierra en 380↔0 con «Mostrar/Ocultar portada» y el vídeo sigue el borde mediante `ResizeObserver`; el ojo oculta el escenario y conserva el fondo, y el player bar no cambia.
 - **Opción «Letra visible» en la pantalla de Letras.** Permite ocultar el texto sin quitar el videoclip ni la portada de fondo. Se controla con el botón de ojo junto a ⋮, desde ⋮ → Apariencia y desde Ajustes → Apariencia → Letras; el ajuste se guarda entre sesiones y por defecto está activo. Al ocultarla, el panel conserva su tamaño (el vídeo no se recoloca) y el auto-scroll se pausa hasta volver a mostrarla.
 
 ### Corregido
@@ -63,6 +64,9 @@ proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/spec/v2.0.
 - Parpadeo al abrir Letras o un modal en Linux («Inicio se superpone un instante»): era una regresión del compositor Skia de WebKitGTK 2.54 (bug upstream 327524) y no de la app; el binario fija `WEBKIT_USE_SKIA_FOR_COMPOSITION=0` para cualquier GPU, lo que elimina el parpadeo sin perder aceleración por hardware. Además, con GPU NVIDIA en Wayland aplica `__NV_DISABLE_EXPLICIT_SYNC=1` (frames negros o con basura al cambiar de pantalla, 311 → 0) y en X11 `WEBKIT_DISABLE_DMABUF_RENDERER=1` (ventana en blanco). Si el usuario ya fijó alguna variable, se respeta. Documentado en `docs/linux.md` (§13).
 
 ## Interno
+
+### Empaquetado
+- Paquete Arch `openwave 1.3.2-13` (`packaging/arch/openwave-1.3.2-13-x86_64.pkg.tar.zst`, 146,16 MiB, 9991 ficheros). SHA-256: `9c9d372128f4ed052bf8d087a00aa84c645cc5d7c00038092edb8ab0c88fb406`. No cambia la versión de la app.
 
 ### Corregido
 - Los paquetes de Linux de una release ya no dependen de la memoria: `scripts/package-linux.sh` construye `.deb`, `.AppImage` y `.pkg.tar.zst` de una vez (con el workaround del `strip` embebido en linuxdeploy, que no sabe tratar las secciones `.relr.dyn` de las libs actuales y abortaba el AppImage), y `AGENTS.md`, `docs/release.md` y la skill de release incluyen el paso de `gh release upload` — el workflow solo sube el MSI.

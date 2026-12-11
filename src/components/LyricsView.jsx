@@ -36,6 +36,7 @@ import { preblurUrlToDataUrl } from "../utils/imageBlur";
 import { codeFromReason } from "../utils/errorCodes";
 import { StatusState } from "./StatusState";
 import { KaraokeWords } from "./lyrics/KaraokeWords";
+import { CinemaLyricsStage } from "./lyrics/CinemaLyricsStage";
 import { useSettings } from "../contexts/useSettings";
 import { useOverlayLayer, useOverlayActive } from "../hooks/useOverlayLayer";
 import { useEscClose } from "../hooks/useEscape";
@@ -1267,6 +1268,28 @@ function LyricsSettingsModal({
             </div>
             <div style={rowStyle}>
               <div>
+                <div style={labelStyle}>Estilo</div>
+                <div style={descStyle}>Lista o escenario Cine</div>
+              </div>
+              <div style={{ display: "flex", gap: "4px" }}>
+                <button
+                  type="button"
+                  onClick={() => updateSetting("lyricsStyle", "list")}
+                  style={chipStyle((settings.lyricsStyle || "list") === "list")}
+                >
+                  Lista
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateSetting("lyricsStyle", "cinema")}
+                  style={chipStyle(settings.lyricsStyle === "cinema")}
+                >
+                  Cine
+                </button>
+              </div>
+            </div>
+            <div style={rowStyle}>
+              <div>
                 <div style={labelStyle}>Tamaño</div>
                 <div style={descStyle}>
                   {FONT_SIZES.find((s) => s.key === settings.lyricsFontSize)?.px || "36px"}
@@ -1433,13 +1456,17 @@ export function LyricsView({
 }) {
   const { settings, updateSetting } = useSettings();
   const lyricsVisible = settings.lyricsVisible !== false;
-  const { visible, solidOn, sleeping } = usePerformance();
+  const cinemaStyle = settings.lyricsStyle === "cinema";
+  const { visible, solidOn, sleeping, animOn } = usePerformance();
   const [lyrics, setLyrics] = useState(null);
   const [loading, setLoading] = useState(false);
   const [source, setSource] = useState(null);
   const [currentLine, setCurrentLine] = useState(-1);
   const [autoScroll, setAutoScroll] = useState(true);
   const [isSynced, setIsSynced] = useState(false);
+  const [cinemaPanelOpen, setCinemaPanelOpen] = useState(!cinemaStyle);
+  const [showCinemaTitle, setShowCinemaTitle] = useState(false);
+  const cinemaTitleCheckedRef = useRef("");
 
   const lyricsContainerRef = useRef(null);
   const [bgLoaded, setBgLoaded] = useState(false); // HD background loaded
@@ -1472,6 +1499,18 @@ export function LyricsView({
   // Código reportable del último fallo al traer la letra: sin esto, un error
   // de red se mostraba como "Letras no encontradas" (falso negativo).
   const [lyricsError, setLyricsError] = useState(null);
+  const showCinemaStage =
+    cinemaStyle &&
+    !loading &&
+    !lyricsError &&
+    isSynced &&
+    Array.isArray(lyrics) &&
+    lyrics.length > 0;
+  // El panel de portada arranca cerrado al entrar en Cine y se restaura al
+  // volver a la lista o quedarse sin letra sincronizada.
+  useEffect(() => {
+    setCinemaPanelOpen(!showCinemaStage);
+  }, [showCinemaStage]);
   // Ref (no dispara re-render): marca que el próximo fetch debe saltarse
   //    el cache. Evita el doble disparo que causaba resetear reloadCounter.
   const skipCacheRef = useRef(false);
@@ -1508,8 +1547,13 @@ export function LyricsView({
       setAreaVideo((prev) => (prev && prev.left === left ? prev : { left }));
     };
     medir();
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(medir) : null;
+    observer?.observe(lyricsContainerRef.current);
     window.addEventListener("resize", medir);
-    return () => window.removeEventListener("resize", medir);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", medir);
+    };
   }, [open]);
 
   const prepareEsRef = useRef(null);
@@ -2089,6 +2133,34 @@ export function LyricsView({
     };
   }, [open, isSynced, visible, overlayOpen, lyrics, progressRef, audioRef]);
 
+  const readPlaybackTime = useCallback(() => {
+    const audioTime = audioRef?.current?.currentTime;
+    if (typeof audioTime === "number" && !Number.isNaN(audioTime)) return audioTime;
+    return typeof progressRef?.current === "number" ? progressRef.current : 0;
+  }, [audioRef, progressRef]);
+
+  // Un título por canción/sesión. Se consume al entrar: si la reproducción
+  // ya va avanzada no se muestra, y un seek posterior tampoco lo reabre.
+  useEffect(() => {
+    setShowCinemaTitle(false);
+    cinemaTitleCheckedRef.current = "";
+  }, [open, song?.videoId]);
+
+  useEffect(() => {
+    if (!cinemaStyle) {
+      setShowCinemaTitle(false);
+      return;
+    }
+    if (!open || !showCinemaStage) return;
+    const titleKey = String(song?.videoId || "");
+    if (!titleKey || cinemaTitleCheckedRef.current === titleKey) return;
+    const playbackTime = readPlaybackTime();
+    cinemaTitleCheckedRef.current = titleKey;
+    if (playbackTime <= 3) setShowCinemaTitle(true);
+  }, [open, cinemaStyle, showCinemaStage, song?.videoId, readPlaybackTime]);
+
+  const handleCinemaTitleDone = useCallback(() => setShowCinemaTitle(false), []);
+
   // Auto-scroll to current synced line
 
   useEffect(() => {
@@ -2413,6 +2485,8 @@ export function LyricsView({
   const fontSizeMap = { small: "30px", medium: "36px", large: "44px" };
   const lyricsFontSize = fontSizeMap[settings.lyricsFontSize] || "34px";
   const textAlign = settings.lyricsTextPos === "center" ? "center" : "left";
+  const cinemaPanelHidden = showCinemaStage && !cinemaPanelOpen;
+  const defaultVideoLeft = cinemaPanelHidden ? 0 : 380;
   // El vídeo ocupa la capa 1 (en vez de la portada) cuando está listo.
   const videoActivo = !solidOn && !sleeping && isVideoReady(videoState);
 
@@ -2512,8 +2586,8 @@ export function LyricsView({
               // ej.) y deja hueco hasta el borde—. Por eso el ancho y el alto
               // van explícitos: así la caja es el área de letras y «cover»
               // llena los dos ejes.
-              left: `${areaVideo?.left ?? 380}px`,
-              width: `calc(100% - ${areaVideo?.left ?? 380}px)`,
+              left: `${areaVideo?.left ?? defaultVideoLeft}px`,
+              width: `calc(100% - ${areaVideo?.left ?? defaultVideoLeft}px)`,
               height: "100%",
               // «cover»: el clip se escala lo justo para llenar el área en los
               // dos ejes y lo que sobra se recorta —sin franjas negras ni del
@@ -2619,6 +2693,27 @@ export function LyricsView({
           gap: "10px",
         }}
       >
+        {showCinemaStage && (
+          <button
+            type="button"
+            onClick={() => setCinemaPanelOpen((value) => !value)}
+            title={cinemaPanelOpen ? "Ocultar portada" : "Mostrar portada"}
+            aria-label={cinemaPanelOpen ? "Ocultar portada" : "Mostrar portada"}
+            aria-expanded={cinemaPanelOpen}
+            data-testid="cinema-panel-toggle"
+            style={btnGlass}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = `color-mix(in srgb, ${accentColor} 22%, transparent)`;
+              e.currentTarget.style.color = COLORS.textPrimary;
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = "rgba(255,255,255,.08)";
+              e.currentTarget.style.color = COLORS.settingsIcon;
+            }}
+          >
+            {Ic.img}
+          </button>
+        )}
         {/* Ojo — oculta/muestra la letra sin abrir el modal */}
         <button
           onClick={() => updateSetting("lyricsVisible", !lyricsVisible)}
@@ -2793,17 +2888,23 @@ export function LyricsView({
       {/* Panel izquierdo: portada grande, cola y relacionadas. */}
       <div
         data-testid="lyrics-panel"
+        aria-hidden={cinemaPanelHidden || undefined}
+        inert={cinemaPanelHidden ? "" : undefined}
         style={{
-          width: "380px",
+          width: cinemaPanelHidden ? "0px" : "380px",
           flexShrink: 0,
           display: "flex",
           flexDirection: "column",
-          padding: "30px 28px 20px",
-          gap: "20px",
+          padding: cinemaPanelHidden ? "0px" : "30px 28px 20px",
+          gap: cinemaPanelHidden ? "0px" : "20px",
           overflow: "hidden",
           zIndex: 1,
           background: "rgba(12,12,16,.72)",
-          borderRight: `1px solid ${COLORS.borderSubtle}`,
+          borderRightWidth: cinemaPanelHidden ? "0px" : "1px",
+          borderRightStyle: "solid",
+          borderRightColor: COLORS.borderSubtle,
+          transition:
+            "width .38s cubic-bezier(.16,1,.3,1), padding .38s cubic-bezier(.16,1,.3,1), gap .38s cubic-bezier(.16,1,.3,1), border-right-width .38s cubic-bezier(.16,1,.3,1)",
         }}
       >
         {/* Album art — CUADRADO completo */}
@@ -3068,8 +3169,9 @@ export function LyricsView({
         onScroll={handleManualScroll}
         style={{
           flex: 1,
-          overflowY: "auto",
-          padding: SPACING.lyrics.pad,
+          position: "relative",
+          overflowY: showCinemaStage ? "hidden" : "auto",
+          padding: showCinemaStage ? 0 : SPACING.lyrics.pad,
           display: "flex",
           justifyContent: textAlign === "center" ? "center" : "flex-start",
           zIndex: 1,
@@ -3083,137 +3185,155 @@ export function LyricsView({
           // compositor desplaza la capa ya rasterizada y no se repinta nada
           // mientras dura el desplazamiento—. No cambia ni un píxel: el
           // karaoke sigue repintando sus propias teselas cuando cambia.
-          willChange: lyricsVisible ? "scroll-position" : "auto",
+          willChange: lyricsVisible && !showCinemaStage ? "scroll-position" : "auto",
           // Las letras sincronizadas no deben poder seleccionarse: al
           //    mantener el clic y arrastrar salía el subrayado azul.
           userSelect: "none",
         }}
       >
-        <div
-          style={{
-            // Izquierda: el texto aprovecha más rango a la derecha.
-            //    Centrado: mantiene su ancho actual (hasta 960px).
-            maxWidth: textAlign === "center" ? "min(100%, 960px)" : "min(100%, 1200px)",
-            width: "100%",
-            textAlign,
-            overflowWrap: "anywhere",
-            wordBreak: "break-word",
-          }}
-        >
-          {loading && <SkeletonLyrics fontSize={lyricsFontSize} accentColor={accentColor} />}
+        {showCinemaStage ? (
+          <CinemaLyricsStage
+            lyrics={lyrics}
+            currentLine={currentLine}
+            wordIdx={wordIdx}
+            accentColor={accentColor}
+            baseFontPx={parseFloat(lyricsFontSize) || 36}
+            animate={settings.lyricsAnimate}
+            clickSeek={settings.lyricsClickSeek}
+            onSeek={handleLineClick}
+            title={song?.title}
+            artist={song?.artist}
+            showTitle={showCinemaTitle}
+            onTitleDone={handleCinemaTitleDone}
+            lite={!animOn || solidOn}
+          />
+        ) : (
+          <div
+            style={{
+              // Izquierda: el texto aprovecha más rango a la derecha.
+              //    Centrado: mantiene su ancho actual (hasta 960px).
+              maxWidth: textAlign === "center" ? "min(100%, 960px)" : "min(100%, 1200px)",
+              width: "100%",
+              textAlign,
+              overflowWrap: "anywhere",
+              wordBreak: "break-word",
+            }}
+          >
+            {loading && <SkeletonLyrics fontSize={lyricsFontSize} accentColor={accentColor} />}
 
-          {/* Fallo al traer la letra: estado de error con CÓDIGO + Recargar
+            {/* Fallo al traer la letra: estado de error con CÓDIGO + Recargar
               (separate de "Letras no encontradas": eso es ausencia real). */}
-          {!loading && lyricsError && (
-            <StatusState
-              compact
-              code={lyricsError}
-              onRetry={reloadLyrics}
-              accentColor={accentColor}
-            />
-          )}
+            {!loading && lyricsError && (
+              <StatusState
+                compact
+                code={lyricsError}
+                onRetry={reloadLyrics}
+                accentColor={accentColor}
+              />
+            )}
 
-          {!loading &&
-            !lyricsError &&
-            (!lyrics || (Array.isArray(lyrics) && lyrics.length === 0)) && (
-              <div
-                style={{
-                  fontSize: "20px",
-                  color: COLORS.textMuted,
-                  fontWeight: "700",
-                  textAlign: "center",
-                  paddingTop: "120px",
-                }}
-              >
-                <div style={{ marginBottom: "24px", opacity: 0.3, transform: "scale(1.8)" }}>
-                  {Ic.mic(22)}
+            {!loading &&
+              !lyricsError &&
+              (!lyrics || (Array.isArray(lyrics) && lyrics.length === 0)) && (
+                <div
+                  style={{
+                    fontSize: "20px",
+                    color: COLORS.textMuted,
+                    fontWeight: "700",
+                    textAlign: "center",
+                    paddingTop: "120px",
+                  }}
+                >
+                  <div style={{ marginBottom: "24px", opacity: 0.3, transform: "scale(1.8)" }}>
+                    {Ic.mic(22)}
+                  </div>
+                  Letras no encontradas para esta canción
                 </div>
-                Letras no encontradas para esta canción
+              )}
+
+            {!loading && isSynced && Array.isArray(lyrics) && (
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                {lyrics.map((line, i) => {
+                  const isActive = i === currentLine;
+                  // Estado inicial (currentLine === -1, antes del 1er timestamp):
+                  //    primeras líneas visibles con estilo "cerca" en vez de todo apagado.
+                  const isNearActive = currentLine >= 0 ? Math.abs(i - currentLine) <= 2 : i <= 2;
+
+                  // Distancia al activo (para efecto lente / profundidad)
+                  //    Clamp en 10: TODAS las fórmulas de estilo de LyricLine
+                  //    (sizeFactor, scaleX, scaleY, opacity) saturan en d≥10,
+                  //    así que el valor es pixel-idéntico más allá de ahí y el
+                  //    memo puede saltarse las líneas lejanas en cada salto de
+                  //    línea (sin clamp, N props cambiaban y se re-renderizaba
+                  //    la lista entera 1-6×/s durante la reproducción).
+                  const rawDistance =
+                    currentLine >= 0 ? Math.abs(i - currentLine) : Math.max(0, 2 - i);
+                  const lineDistance = Math.min(rawDistance, 10);
+
+                  // ── Palabra iluminada: la escribe el reloj de letras; solo
+                  //    la línea activa la recibe (el resto, -1 = apagado) ──
+                  const activeWordIdx = isActive ? wordIdx : -1;
+
+                  // LyricLine memoizada: con props primitivas y handlers
+                  //    estables, en cada frame SOLO cambia la línea activa.
+                  return (
+                    <LyricLine
+                      key={i}
+                      index={i}
+                      text={line.text}
+                      time={line.time}
+                      isActive={isActive}
+                      isNearActive={isNearActive}
+                      lineDistance={lineDistance}
+                      activeWordIdx={activeWordIdx}
+                      lyricsFontSize={lyricsFontSize}
+                      accentColor={accentColor}
+                      animate={settings.lyricsAnimate}
+                      clickSeek={settings.lyricsClickSeek}
+                      onLineClick={handleLineClick}
+                      lineRefs={lineRefs}
+                      align={textAlign}
+                    />
+                  );
+                })}
               </div>
             )}
 
-          {!loading && isSynced && Array.isArray(lyrics) && (
-            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-              {lyrics.map((line, i) => {
-                const isActive = i === currentLine;
-                // Estado inicial (currentLine === -1, antes del 1er timestamp):
-                //    primeras líneas visibles con estilo "cerca" en vez de todo apagado.
-                const isNearActive = currentLine >= 0 ? Math.abs(i - currentLine) <= 2 : i <= 2;
-
-                // Distancia al activo (para efecto lente / profundidad)
-                //    Clamp en 10: TODAS las fórmulas de estilo de LyricLine
-                //    (sizeFactor, scaleX, scaleY, opacity) saturan en d≥10,
-                //    así que el valor es pixel-idéntico más allá de ahí y el
-                //    memo puede saltarse las líneas lejanas en cada salto de
-                //    línea (sin clamp, N props cambiaban y se re-renderizaba
-                //    la lista entera 1-6×/s durante la reproducción).
-                const rawDistance =
-                  currentLine >= 0 ? Math.abs(i - currentLine) : Math.max(0, 2 - i);
-                const lineDistance = Math.min(rawDistance, 10);
-
-                // ── Palabra iluminada: la escribe el reloj de letras; solo
-                //    la línea activa la recibe (el resto, -1 = apagado) ──
-                const activeWordIdx = isActive ? wordIdx : -1;
-
-                // LyricLine memoizada: con props primitivas y handlers
-                //    estables, en cada frame SOLO cambia la línea activa.
-                return (
-                  <LyricLine
+            {!loading && !isSynced && Array.isArray(lyrics) && lyrics.length > 0 && (
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                {lyrics.map((line, i) => (
+                  <div
                     key={i}
-                    index={i}
-                    text={line.text}
-                    time={line.time}
-                    isActive={isActive}
-                    isNearActive={isNearActive}
-                    lineDistance={lineDistance}
-                    activeWordIdx={activeWordIdx}
-                    lyricsFontSize={lyricsFontSize}
-                    accentColor={accentColor}
-                    animate={settings.lyricsAnimate}
-                    clickSeek={settings.lyricsClickSeek}
-                    onLineClick={handleLineClick}
-                    lineRefs={lineRefs}
-                    align={textAlign}
-                  />
-                );
-              })}
-            </div>
-          )}
+                    style={{
+                      fontSize: lyricsFontSize,
+                      fontWeight: "600",
+                      color: COLORS.settingsIcon,
+                      lineHeight: "1.8",
+                      padding: "4px 0",
+                    }}
+                  >
+                    {typeof line === "string" ? line : line.text || line}
+                  </div>
+                ))}
+              </div>
+            )}
 
-          {!loading && !isSynced && Array.isArray(lyrics) && lyrics.length > 0 && (
-            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-              {lyrics.map((line, i) => (
-                <div
-                  key={i}
-                  style={{
-                    fontSize: lyricsFontSize,
-                    fontWeight: "600",
-                    color: COLORS.settingsIcon,
-                    lineHeight: "1.8",
-                    padding: "4px 0",
-                  }}
-                >
-                  {typeof line === "string" ? line : line.text || line}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {source && !loading && (
-            <div
-              style={{
-                marginTop: "50px",
-                fontSize: "13px",
-                color: `${accentColor}aa`,
-                fontWeight: "600",
-                textAlign: "center",
-                letterSpacing: ".5px",
-              }}
-            >
-              Letras vía {source}
-            </div>
-          )}
-        </div>
+            {source && !loading && (
+              <div
+                style={{
+                  marginTop: "50px",
+                  fontSize: "13px",
+                  color: `${accentColor}aa`,
+                  fontWeight: "600",
+                  textAlign: "center",
+                  letterSpacing: ".5px",
+                }}
+              >
+                Letras vía {source}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Keyframes (sw-modal-in / sw-bg-spin) en index.html: con el nonce de

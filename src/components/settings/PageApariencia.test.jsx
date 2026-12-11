@@ -14,6 +14,23 @@ afterEach(() => {
   localStorage.clear();
 });
 
+describe("PageApariencia — estilo de letras", () => {
+  it("el selector Lista/Cine guarda lyricsStyle", () => {
+    render(
+      <SettingsProvider>
+        <PageApariencia section="lyrics" neonColor="#a78bfa" />
+      </SettingsProvider>,
+    );
+
+    expect(screen.getByRole("button", { name: "Lista" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cine" }));
+    expect(JSON.parse(localStorage.getItem(SW_SETTINGS_KEY) || "{}").lyricsStyle).toBe("cinema");
+
+    fireEvent.click(screen.getByRole("button", { name: "Lista" }));
+    expect(JSON.parse(localStorage.getItem(SW_SETTINGS_KEY) || "{}").lyricsStyle).toBe("list");
+  });
+});
+
 describe("PageApariencia — letra visible", () => {
   it("el interruptor de la sección Letras guarda lyricsVisible", () => {
     render(

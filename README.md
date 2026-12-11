@@ -4,13 +4,13 @@ App de música para PC usando **Tauri + React + FastAPI + ytmusicapi**.
 
 - ✅ Streaming desde YouTube Music con **crossfade estilo Spotify** (fade simultáneo A→B)
 - ✅ **Cola inteligente** (rellenada desde resultados y relacionados, con feedback de reproducción)
-- ✅ **Letras sincronizadas** estilo karaoke (LRCLib + YTMusic + Genius), con opción de ocultarlas sobre el vídeo de fondo
+- ✅ **Letras sincronizadas** estilo karaoke o escenario Cine (LRCLib + YTMusic + Genius), con opción de ocultarlas sobre el vídeo de fondo
 - ✅ **Temas dinámicos** — colores extraídos de la portada del álbum
 - ✅ Vistas de **Álbum, Artista y Playlist**, historial y likes
 - ✅ Descarga offline con yt-dlp
 - ✅ UI oscura con glassmorphism (True Liquid Glass)
 - ✅ Instalador .MSI para Windows
-- ✅ Suite de **tests**: 970 tests unitarios (Vitest) + e2e (Playwright) + Pytest
+- ✅ Suite de **tests**: 1077 tests unitarios (Vitest) + e2e (Playwright) + Pytest
 
 ---
 
@@ -122,6 +122,7 @@ Documentación relacionada:
 - Guía completa del instalador (pasos, decisiones de diseño y checklist de
   aceptación): **[docs/instalador/README.md](docs/instalador/README.md)**
 - Checklist de release: **[docs/release.md](docs/release.md)**
+- Letras Cine y panel de portada: **[docs/letras-cine.md](docs/letras-cine.md)**
 - Notas de rendimiento: **[docs/PERFORMANCE.md](docs/PERFORMANCE.md)**
 - Cambios por versión: **[CHANGELOG.md](CHANGELOG.md)**
 

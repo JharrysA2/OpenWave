@@ -1440,14 +1440,6 @@ describe("CSP con nonce — keyframes solo en index.html", () => {
     expect(html).toContain('html.ow-linux [style*="sw-fade-slide-up"]');
     expect(html).toContain('html.ow-linux [style*="fadeIn"]');
   });
-
-  it("Profundidad no anima filter: blur (estelas en WebKitGTK)", () => {
-    const html = readProjectFile("index.html");
-    const start = html.indexOf("@keyframes ow-depth-word-in");
-    const end = html.indexOf("prefers-reduced-motion", start);
-    const depth = html.slice(start, end);
-    expect(depth).not.toMatch(/filter\s*:/);
-  });
 });
 
 // B6: letras persistidas en localStorage + fondo local (offline)
@@ -1697,32 +1689,6 @@ describe("LyricsView — vídeo de fondo", () => {
     expect(video).toHaveStyle({ objectFit: "cover" });
     expect(video.style.backgroundColor).toBe("");
     expect(mockApiPost).not.toHaveBeenCalled();
-  });
-
-  it("recrea el vídeo al cambiar de estilo para no dejarlo congelado", async () => {
-    conAjuste();
-    mockApiGet.mockImplementation((path) => {
-      if (path.startsWith("/lyrics/")) {
-        return Promise.resolve({
-          lyrics: ["[00:01.00]Linea uno", "[00:05.00]Linea dos"],
-          source: "test",
-        });
-      }
-      if (path.startsWith("/video/status/")) return Promise.resolve({ prepared: true });
-      if (path.startsWith("/queue/")) return Promise.resolve({ tracks: [] });
-      return Promise.resolve({});
-    });
-
-    renderLyrics();
-    const first = await screen.findByTestId("lyrics-video");
-
-    fireEvent.click(screen.getByTitle("Configuración de letras"));
-    fireEvent.click(await screen.findByText("Apariencia"));
-    fireEvent.click(await screen.findByText("Profundidad"));
-
-    await waitFor(() => {
-      expect(screen.getByTestId("lyrics-video")).not.toBe(first);
-    });
   });
 
   it("si la canción no tiene videoclip oficial deja la portada y lo avisa", async () => {
@@ -2050,77 +2016,5 @@ describe("LyricsView — letra visible", () => {
     fireEvent.click(screen.getByTestId("lyrics-visible-toggle"));
 
     await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled());
-  });
-});
-
-// Estilo Profundidad (3D)
-
-describe("LyricsView — estilo Profundidad", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    localStorage.clear();
-    Element.prototype.scrollIntoView.mockClear();
-    mockApiGet.mockImplementation((path) => {
-      if (path.startsWith("/lyrics/")) {
-        return Promise.resolve({
-          lyrics: [
-            "[00:01.00]Linea uno",
-            "[00:05.00]Linea dos",
-            "[00:09.00]Linea tres",
-            "[00:13.00]Linea cuatro",
-          ],
-          source: "test",
-        });
-      }
-      if (path.startsWith("/queue/")) return Promise.resolve({ tracks: [] });
-      return Promise.resolve({});
-    });
-  });
-
-  afterEach(() => {
-    localStorage.clear();
-  });
-
-  it("renderiza el escenario de palabras 3D", async () => {
-    localStorage.setItem(SW_SETTINGS_KEY, JSON.stringify({ lyricsStyle: "depth" }));
-    renderLyrics({ progressRef: { current: 6.5 } });
-
-    await screen.findByTestId("lyrics-depth-stage");
-
-    expect(screen.getByTestId("lyrics-scroll").style.overflowY).toBe("hidden");
-    expect(screen.getByTestId("lyrics-scroll").style.willChange).toBe("auto");
-    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
-    expect(screen.queryByTestId("lyric-line-1")).toBeNull();
-  });
-
-  it("el modal cambia a Profundidad y persiste", async () => {
-    renderLyrics({ progressRef: { current: 1.5 } });
-    await screen.findByText("Linea uno");
-
-    fireEvent.click(screen.getByTitle("Configuración de letras"));
-    fireEvent.click(await screen.findByText("Apariencia"));
-    fireEvent.click(await screen.findByText("Profundidad"));
-
-    expect(JSON.parse(localStorage.getItem(SW_SETTINGS_KEY) || "{}").lyricsStyle).toBe("depth");
-    await waitFor(() => expect(screen.getByTestId("lyrics-depth-stage")).toBeInTheDocument());
-  });
-
-  it("con vídeo de fondo el escenario 3D sigue sobre el clip", async () => {
-    localStorage.setItem(
-      SW_SETTINGS_KEY,
-      JSON.stringify({ lyricsStyle: "depth", lyricsVideoBg: true }),
-    );
-    mockApiGet.mockImplementation((path) => {
-      if (path.startsWith("/lyrics/")) {
-        return Promise.resolve({ lyrics: ["[00:01.00]Linea uno"], source: "test" });
-      }
-      if (path.startsWith("/queue/")) return Promise.resolve({ tracks: [] });
-      if (path.startsWith("/video/status/")) return Promise.resolve({ prepared: true });
-      return Promise.resolve({});
-    });
-
-    renderLyrics();
-    await screen.findByTestId("lyrics-depth-stage");
-    expect(screen.getByTestId("lyrics-video")).toBeInTheDocument();
   });
 });

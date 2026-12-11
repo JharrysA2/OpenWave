@@ -288,7 +288,7 @@ máquina limpia y la app funciona.
 | Riesgo | Prob. | Impacto | Mitigación |
 |:--|:--|:--|:--|
 | WebKitGTK no rinde con tantos `backdrop-filter` (iGPU) | Media | Alto | Fase 0 mide antes de empaquetar; presupuesto de GPU ya documentado; dosis por CSS, sin tocar lógica. |
-| WebKitGTK 2.54.1 deja estelas con blur | Alta | Medio | Skia por defecto; letras sin `filter: blur` y overlays de Linux sin animación de entrada. |
+| WebKitGTK 2.54.1 deja estelas con blur | Alta | Medio | Skia por defecto y overlays de Linux sin animación de entrada. |
 | H.264 del vídeo de fondo requiere GStreamer extra | Alta | Medio | Declarar `gstreamer1.0-libav` y `plugins-good` en `deb.depends`; en AppImage, verificar y documentar. Si no hay códec, degradar a portada con aviso (ya existe la píldora de error). |
 | `python-build-standalone` incompatible con alguna distro (glibc) | Baja | Alto | Pinear `x86_64-unknown-linux-gnu` con glibc ≤ 2.28, compilar en 22.04, `ldd` en el gate. |
 | AppImage y FUSE en el usuario final | Media | Bajo | `.deb` como vía principal; AppImage como alternativa documentada (`--appimage-extract-and-run`). |
@@ -458,12 +458,11 @@ izquierda + contenido de Inicio a la derecha), es decir, el compositor de
 WebKit monta un frame con actualizaciones parciales y antigua.
 
 **Fix actual (2026-12-02)**: se usa **Skia** (`WEBKIT_USE_SKIA_FOR_COMPOSITION=1`).
-TextureMapper evitaba el flash de los overlays, pero dejaba copias fantasma de
-las letras al mover capas 3D sobre vídeo y parches en el `backdrop-filter`. Con
-Skia las letras se renderizan limpias; el flash de un frame al montar overlays
-se evita apagando en Linux las animaciones de entrada `sw-fade-slide-up`,
-`sw-modal-in` y `sw-fade-in` (`html.ow-linux` en `index.html`). El resto de
-animaciones (karaoke, progreso, fondos) sigue igual.
+TextureMapper evitaba el flash de los overlays, pero dejaba parches al
+recomponer el `backdrop-filter`. Con Skia el blur se compone limpio; el flash de
+un frame al montar overlays se evita apagando en Linux las animaciones de
+entrada `sw-fade-slide-up`, `sw-modal-in` y `sw-fade-in` (`html.ow-linux` en
+`index.html`). El resto de animaciones (karaoke, progreso, fondos) sigue igual.
 
 Alternativas documentadas si alguna vez no bastara: `WEBKIT_DISABLE_DMABUF_ATLAS=1`
 y desactualizar a webkit 2.52.6. `WEBKIT_DISABLE_COMPOSITING_MODE=1` es el

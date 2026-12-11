@@ -88,11 +88,11 @@ fn sesion_wayland() -> Option<bool> {
 /// `WebKitWebProcess` hijo heredan el entorno.
 ///
 ///  - **Todas las GPUs**: en WebKitGTK 2.54.1 el compositor TextureMapper
-///    (`WEBKIT_USE_SKIA_FOR_COMPOSITION=0`) deja copias fantasma de las letras
-///    al mover capas 3D sobre vídeo, y parches en el `backdrop-filter`. Se usa
-///    Skia, que las renderiza limpias. El flash de un frame al montar overlays
-///    con animación de opacidad se evita apagando esas animaciones de entrada
-///    en Linux (`html.ow-linux` en index.html); el resto de animaciones sigue.
+///    (`WEBKIT_USE_SKIA_FOR_COMPOSITION=0`) deja parches al recomponer el
+///    `backdrop-filter`. Se usa Skia, que lo compone limpio. El flash de un
+///    frame al montar overlays con animación de opacidad se evita apagando esas
+///    animaciones de entrada en Linux (`html.ow-linux` en index.html); el
+///    resto de animaciones sigue.
 ///  - **NVIDIA + X11**: el renderer DMABUF deja la ventana en blanco → se
 ///    desactiva.
 ///  - **NVIDIA + Wayland**: solo se apaga el sync explícito de NVIDIA, que

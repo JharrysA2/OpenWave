@@ -286,21 +286,6 @@ export function PageApariencia({ neonColor, section = "all" }) {
               }
             />
             <SettingRow
-              icon={Svg.lines}
-              label={t.lyricsStyle}
-              desc={t.lyricsStyleDesc}
-              right={
-                <SegBtn
-                  options={[
-                    ["list", t.lyricsStyleList],
-                    ["depth", t.lyricsStyleDepth],
-                  ]}
-                  settingKey="lyricsStyle"
-                  current={settings.lyricsStyle || "list"}
-                />
-              }
-            />
-            <SettingRow
               icon={Ic.music}
               label={t.lyricsAnimate}
               desc={t.lyricsAnimateDesc}

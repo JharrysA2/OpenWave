@@ -87,34 +87,6 @@
           transform: translate(-50%, -50%) rotate(360deg);
         }
       }
-      /* Palabra por palabra: entrada corta con escala y un asentamiento
-         suave. Sin filter: blur() para no dejar estelas en WebKitGTK. */
-      @keyframes ow-depth-word-in {
-        0% {
-          opacity: 0;
-          transform: translateY(14px) scale(0.86);
-        }
-        60% {
-          opacity: 1;
-          transform: translateY(-2px) scale(1.02);
-        }
-        100% {
-          opacity: 1;
-          transform: translateY(0) scale(1);
-        }
-      }
-      /* Salida en grupo: las palabras se alejan y se desvanecen sin moverse
-         de su slot; la siguiente línea puede entrar mientras termina. */
-      @keyframes ow-depth-word-out {
-        0% {
-          opacity: 1;
-          transform: translateY(0) scale(1);
-        }
-        100% {
-          opacity: 0;
-          transform: translateY(-6px) scale(0.9);
-        }
-      }
       /* Apple Design: reduced motion = gentle cross-fades, not instant cuts */
       @media (prefers-reduced-motion: reduce) {
         *,
@@ -134,14 +106,6 @@
             opacity: 1;
             transform: none;
           }
-        }
-        /* Profundidad: todas las palabras de la línea, quietas y sin
-           animación, para que se lean igual. */
-        .ow-depth-word-slot,
-        .ow-depth-word-3d,
-        .ow-depth-word {
-          animation: none !important;
-          transition: none !important;
         }
       }
       /* Apple Design: reduced transparency = solid backgrounds */

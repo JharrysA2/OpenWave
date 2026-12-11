@@ -1540,33 +1540,6 @@ puerto libre para el siguiente arranque.
   el backend: una reapertura inmediata arranca en vez de enfocar una ventana
   que ya no existe.
 
-## 13. Letras «Profundidad» palabra por palabra (3D, opt-in, 2026-12-10)
-
-Estilo alternativo al scroller clásico. Cada palabra aparece sola en un slot
-distinto del área de letras, con perspectiva, `translate3d`, `rotateX/Y/Z`,
-escala y opacidad; las últimas palabras cantadas forman un rastro de cuatro y
-la línea anterior se despide en grupo. No es un motor 3D ni duplica el vídeo.
-
-- **Sin rAF**: cada palabra entra con una animación CSS de 520 ms y la salida
-  de la línea es de 380 ms con un pequeño escalonado. El reloj de palabras
-  sigue usando el reloj actual de la app.
-- **Hasta 12 slots por línea**, elegidos sin repetir con un hash estable
-  (misma canción + seek = misma composición). La palabra activa se revela con
-  el `wordIdx`; las futuras no se montan y solo queda un rastro de las cuatro
-  últimas, con opacidad decreciente.
-- **Sin `filter`, `will-change` ni `text-shadow` grande**: entrada y salida
-  usan solo `transform` y `opacity`, y una sombra de 1 px. Evita las estelas y
-  el panel oscuro que dejaba WebKitGTK al rasterizar filtros sobre capas 3D.
-- **Sin blur del fondo**: la viñeta es un `radial-gradient`; el vídeo/portada
-  se queda tal cual.
-- **Vídeo al cambiar de estilo**: el `<video>` se recrea (`key` por
-  `lyricsStyle`) y el sincronizador lo recoloca en el segundo del audio.
-- `prefers-reduced-motion` muestra todas las palabras de la línea, quietas y
-  sin entrada/salida; el estilo Lista sigue disponible.
-- **Medición pendiente** en la iGPU: reposo, reproducción con vídeo, cambio de
-  palabra y resize. Hasta tener la cifra, el estilo queda opt-in y no se activa
-  por defecto.
-
 ## Regla de oro
 
 Todo estilo con impacto potencial en GPU/CPU (backdrop-filter nuevo,

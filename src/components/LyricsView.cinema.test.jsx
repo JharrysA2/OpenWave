@@ -172,64 +172,30 @@ describe("LyricsView — integración Cine", () => {
     expect(await screen.findByTestId("cinema-stage")).toBeInTheDocument();
   });
 
-  it("el panel arranca oculto y alterna 0↔380 con el vídeo recolocado por ResizeObserver", async () => {
+  it("el panel alterna 0↔380 y en Cine el vídeo llena el escenario", async () => {
     saveSettings({ lyricsVideoBg: true });
-    const observers = [];
-    class ResizeObserverMock {
-      constructor(callback) {
-        this.callback = callback;
-        observers.push(this);
-      }
-      observe(element) {
-        this.element = element;
-      }
-      disconnect() {}
-    }
-    vi.stubGlobal("ResizeObserver", ResizeObserverMock);
-
     renderLyrics({ progressRef: { current: 1.5 } });
-    await screen.findByTestId("cinema-stage");
+    const stage = await screen.findByTestId("cinema-stage");
     const video = await screen.findByTestId("lyrics-video");
     const panel = screen.getByTestId("lyrics-panel");
 
     expect(panel.style.width).toBe("0px");
     expect(panel).toHaveAttribute("aria-hidden", "true");
-    const toggle = screen.getByRole("button", { name: "Mostrar portada" });
-    expect(video.style.left).toBe("0px");
-    expect(video.style.width).toBe("calc(100% - 0px)");
+    // En Cine el clip se monta DENTRO del escenario: la capa aislada de
+    // Cine no lo tapa y el panel/cola quedan fuera (el escenario ya es el
+    // área de letras).
+    expect(stage).toContainElement(video);
+    expect(video.style.width).toBe("100%");
+    expect(video.style.height).toBe("100%");
     expect(screen.getByTestId("lyrics-dim").style.background).toContain(".58");
 
+    const toggle = screen.getByRole("button", { name: "Mostrar portada" });
     fireEvent.click(toggle);
     expect(screen.getByRole("button", { name: "Ocultar portada" })).toBeInTheDocument();
     expect(panel.style.width).toBe("380px");
     expect(panel).not.toHaveAttribute("aria-hidden");
-
-    const containerObserver = observers.find(
-      (observer) => observer.element?.getAttribute("data-testid") === "lyrics-scroll",
-    );
-    expect(containerObserver).toBeTruthy();
-    const column = screen.getByTestId("lyrics-scroll");
-    column.getBoundingClientRect = () => ({
-      left: 380,
-      top: 0,
-      right: 1920,
-      bottom: 1080,
-      width: 1540,
-      height: 1080,
-      x: 380,
-      y: 0,
-      toJSON: () => {},
-    });
-    const stageBefore = screen.getByTestId("cinema-stage");
-    const videoBefore = screen.getByTestId("lyrics-video");
-    act(() => {
-      containerObserver.callback();
-      containerObserver.callback();
-    });
-    expect(video.style.left).toBe("380px");
-    expect(video.style.width).toBe("calc(100% - 380px)");
-    expect(screen.getByTestId("cinema-stage")).toBe(stageBefore);
-    expect(screen.getByTestId("lyrics-video")).toBe(videoBefore);
+    expect(screen.getByTestId("cinema-stage")).toBe(stage);
+    expect(screen.getByTestId("lyrics-video")).toBe(video);
   });
 
   it("el ojo oculta Cine y conserva el vídeo de fondo", async () => {
@@ -245,6 +211,8 @@ describe("LyricsView — integración Cine", () => {
     );
     expect(screen.getByTestId("cinema-stage")).toBeInTheDocument();
     expect(screen.getByTestId("lyrics-video")).toBeInTheDocument();
+    // El vídeo está dentro de la columna oculta, pero se re-muestra solo él.
+    expect(screen.getByTestId("lyrics-video").style.visibility).toBe("visible");
   });
 
   it("al hacer clic en una palabra busca el tiempo de su línea", async () => {

@@ -68,6 +68,13 @@ class TestVideoStatus:
         finally:
             p.unlink(missing_ok=True)
 
+    def test_status_informa_la_preparacion_en_curso(self, client):
+        """Abrir Letras otra vez no debe relanzar el POST: el estado lo dice."""
+        video_progress["en_curso_status"] = {"status": "muxing", "progress": 75}
+        resp = client.get("/video/status/en_curso_status")
+        assert resp.json()["preparing"] is True
+        assert resp.json()["progress"] == 75
+
     def test_status_video_id_invalido(self, client):
         resp = client.get("/video/status/bad..id")
         assert resp.status_code == 400
@@ -198,6 +205,20 @@ class TestVideoPrepare:
         assert resp.status_code == 200
         assert resp.json()["already"] is True
         assert mock_prepare.call_count == 0
+
+    def test_en_curso_no_relanza(self, client, mocker):
+        """Si ya hay una descarga/mux, no se arranca otra ni se pisa el avance."""
+        mock_prepare = mocker.patch("routes.video_routes.prepare_video")
+        mocker.patch.dict(
+            "routes.video_routes.video_progress",
+            {"en_curso_vid": {"status": "downloading", "progress": 10}},
+            clear=True,
+        )
+        resp = client.post("/video/prepare/en_curso_vid")
+        assert resp.status_code == 200
+        assert resp.json()["already"] is True
+        assert mock_prepare.call_count == 0
+        assert video_progress["en_curso_vid"]["progress"] == 10
 
     def test_relanza_si_la_calidad_no_alcanza_la_pantalla(self, client, mocker):
         """Un fichero a tope menor (p. ej. 1080p en pantalla 4K) se repite."""

@@ -96,6 +96,14 @@ describe("CinemaLyricsStage", () => {
     expect(container.querySelector(".cinema-sr-only")).toHaveTextContent("YO SIGO MI");
   });
 
+  it("monta el fondo (vídeo) dentro del escenario, bajo las capas de Cine", () => {
+    renderStage({ background: <div data-testid="fondo-video" /> });
+    const stage = screen.getByTestId("cinema-stage");
+    const fondo = screen.getByTestId("fondo-video");
+    expect(stage).toContainElement(fondo);
+    expect(stage.firstElementChild).toBe(fondo);
+  });
+
   it("con wordIdx -1 enseña la primera palabra en vez de una línea en blanco", () => {
     renderStage({ wordIdx: -1 });
 

@@ -1595,6 +1595,48 @@ export function LyricsView({
     fontWeight: 700,
   };
 
+  // Engancharse al SSE de progreso de una preparación ya lanzada. Sirve tanto
+  // después del POST como al reabrir Letras: si el backend ya está
+  // descargando/muxando, no se repite la petición (el límite es 30/min).
+  const seguirProgreso = useCallback(
+    (token) => {
+      const videoId = song?.videoId;
+      if (!videoId) return;
+      const vigente = () => videoReqRef.current === token;
+      let es;
+      try {
+        es = new EventSource(`${api.base}/video/progress/${videoId}`);
+      } catch {
+        setVideoState({ status: VIDEO_PREP.ERROR, progress: 0, error: "sse" });
+        return;
+      }
+      prepareEsRef.current?.close();
+      prepareEsRef.current = es;
+      es.onmessage = (e) => {
+        if (!vigente()) {
+          es.close();
+          return;
+        }
+        let data;
+        try {
+          data = JSON.parse(e.data);
+        } catch {
+          return; // frame no-JSON: seguir esperando el progreso
+        }
+        const next = normalizePrepareFrame(data);
+        setVideoState(next);
+        if (next.status !== VIDEO_PREP.PREPARING) es.close();
+      };
+      es.onerror = () => {
+        es.close();
+        if (vigente()) {
+          setVideoState({ status: VIDEO_PREP.ERROR, progress: 0, error: "sse" });
+        }
+      };
+    },
+    [song?.videoId],
+  );
+
   // Pedir la preparación (descarga + mux) y seguir su progreso por SSE.
   const prepareVideo = useCallback(
     (token) => {
@@ -1605,44 +1647,20 @@ export function LyricsView({
       api
         .post(`/video/prepare/${videoId}?max_alto=${altoPantalla()}`)
         .then(() => {
+          if (vigente()) seguirProgreso(token);
+        })
+        .catch((err) => {
           if (!vigente()) return;
-          let es;
-          try {
-            es = new EventSource(`${api.base}/video/progress/${videoId}`);
-          } catch {
-            setVideoState({ status: VIDEO_PREP.ERROR, progress: 0, error: "sse" });
+          // 429 = ya hay una preparación en marcha (se abrió/cerró Letras
+          // varias veces). No es un fallo real: engancharse al progreso.
+          if (err?.status === 429) {
+            seguirProgreso(token);
             return;
           }
-          prepareEsRef.current = es;
-          es.onmessage = (e) => {
-            if (!vigente()) {
-              es.close();
-              return;
-            }
-            let data;
-            try {
-              data = JSON.parse(e.data);
-            } catch {
-              return; // frame no-JSON: seguir esperando el progreso
-            }
-            const next = normalizePrepareFrame(data);
-            setVideoState(next);
-            if (next.status !== VIDEO_PREP.PREPARING) es.close();
-          };
-          es.onerror = () => {
-            es.close();
-            if (vigente()) {
-              setVideoState({ status: VIDEO_PREP.ERROR, progress: 0, error: "sse" });
-            }
-          };
-        })
-        .catch(() => {
-          if (vigente()) {
-            setVideoState({ status: VIDEO_PREP.ERROR, progress: 0, error: "request" });
-          }
+          setVideoState({ status: VIDEO_PREP.ERROR, progress: 0, error: "request" });
         });
     },
-    [song?.videoId],
+    [song?.videoId, seguirProgreso],
   );
 
   // El aviso «sin videoclip» se muestra al entrar y se va solo: el fondo
@@ -1677,8 +1695,10 @@ export function LyricsView({
         if (videoReqRef.current !== token) return;
         const next = normalizeStatus(data);
         setVideoState(next);
-        // Sin preparar: se lanza solo (el ajuste ya está encendido).
+        // Sin preparar: se lanza solo (el ajuste ya está encendido). Si ya
+        // está en marcha, solo se sigue el progreso sin repetir el POST.
         if (next.status === VIDEO_PREP.IDLE) prepareVideo(token);
+        else if (next.status === VIDEO_PREP.PREPARING) seguirProgreso(token);
       })
       .catch(() => {
         // Backend caído: se comporta como «sin preparar», se queda la portada.
@@ -1686,7 +1706,7 @@ export function LyricsView({
           setVideoState({ ...VIDEO_PREP_INITIAL, status: VIDEO_PREP.IDLE });
         }
       });
-  }, [open, videoBg, song?.videoId, prepareVideo]);
+  }, [open, videoBg, song?.videoId, prepareVideo, seguirProgreso]);
 
   // Al desmontar: cerrar el SSE y descartar los callbacks pendientes.
   useEffect(
@@ -1778,7 +1798,7 @@ export function LyricsView({
       eventosVideo.forEach((ev) => video.removeEventListener(ev, aplicar));
       if (esperandoMetadata) video.removeEventListener("loadedmetadata", aplicar);
     };
-  }, [open, videoState, audioRef, visible, overlayOpen]);
+  }, [open, videoState, audioRef, visible, overlayOpen, showCinemaStage]);
 
   // Búsqueda de letras
   const [searchResults, setSearchResults] = useState(null);
@@ -2548,6 +2568,52 @@ export function LyricsView({
     }),
   };
 
+  // En Cine el vídeo se pinta DENTRO del escenario: así la capa aislada de
+  // Cine (blend modes, grade y viñeta) no lo tapa y sigue viéndose el clip.
+  // En Lista se queda en la capa de fondo con el encaje del panel.
+  const videoElement = React.useMemo(() => {
+    if (!videoActivo) return null;
+    const estiloCine = {
+      position: "absolute",
+      inset: 0,
+      width: "100%",
+      height: "100%",
+      objectFit: "cover",
+      objectPosition: "center",
+      contain: "paint",
+      // La columna de letras se oculta con `visibility: hidden` al usar el
+      // ojo; el vídeo debe seguir viéndose. `visibility` se hereda, pero un
+      // descendiente puede volver a `visible` sin mostrar el resto de Cine.
+      visibility: "visible",
+    };
+    const estiloLista = {
+      position: "absolute",
+      top: 0,
+      // Un `<video>` es un elemento REEMPLAZADO: con `top/bottom/left/right`
+      // no se estira —toma su tamaño intrínseco y deja hueco hasta el borde.
+      left: `${areaVideo?.left ?? defaultVideoLeft}px`,
+      width: `calc(100% - ${areaVideo?.left ?? defaultVideoLeft}px)`,
+      height: "100%",
+      objectFit: "cover",
+      objectPosition: "center",
+      contain: "paint",
+    };
+    return (
+      <video
+        ref={videoRef}
+        data-testid="lyrics-video"
+        src={videoFileUrl(api.base, song?.videoId)}
+        muted
+        playsInline
+        preload="auto"
+        onError={() =>
+          setVideoState({ ...VIDEO_PREP_INITIAL, status: VIDEO_PREP.ERROR, error: "file" })
+        }
+        style={showCinemaStage ? estiloCine : estiloLista}
+      />
+    );
+  }, [videoActivo, showCinemaStage, song?.videoId, areaVideo?.left, defaultVideoLeft]);
+
   if (!open || !song) return null;
 
   return (
@@ -2592,44 +2658,9 @@ export function LyricsView({
             no tiene videoclip) la portada difuminada de siempre.
             El clip vive SOLO en el área de letras: el panel de portada y cola
             no cuenta, y ahí se ve el fondo de la pantalla.
-            Sin `autoPlay`: el efecto de sincronía busca primero la posición
-            del audio y después llama a `play()`. Con autoPlay el clip arrancaba
-            en 0 y el seek se veía como un reinicio al reabrir Letras. */}
-        {!solidOn && !sleeping && videoActivo && (
-          <video
-            ref={videoRef}
-            data-testid="lyrics-video"
-            src={videoFileUrl(api.base, song?.videoId)}
-            muted
-            playsInline
-            preload="auto"
-            // Si el vídeo no se puede reproducir se avisa (con reintento) en
-            // vez de quedarse mudo en «sin preparar».
-            onError={() =>
-              setVideoState({ ...VIDEO_PREP_INITIAL, status: VIDEO_PREP.ERROR, error: "file" })
-            }
-            style={{
-              position: "absolute",
-              top: 0,
-              // Un `<video>` es un elemento REEMPLAZADO: con `top/bottom/left/
-              // right` no se estira —toma su tamaño intrínseco (1920×816, p.
-              // ej.) y deja hueco hasta el borde—. Por eso el ancho y el alto
-              // van explícitos: así la caja es el área de letras y «cover»
-              // llena los dos ejes.
-              left: `${areaVideo?.left ?? defaultVideoLeft}px`,
-              width: `calc(100% - ${areaVideo?.left ?? defaultVideoLeft}px)`,
-              height: "100%",
-              // «cover»: el clip se escala lo justo para llenar el área en los
-              // dos ejes y lo que sobra se recorta —sin franjas negras ni del
-              // reproductor ni del propio fichero—. Es una propiedad de
-              // composición: no hay trabajo de layout ni de JS por fotograma, y
-              // no depende de conocer la relación de aspecto del fichero.
-              objectFit: "cover",
-              objectPosition: "center",
-              contain: "paint",
-            }}
-          />
-        )}
+            En Cine el vídeo se monta dentro del escenario (ver más abajo);
+            aquí solo va en Lista, para no duplicarlo. */}
+        {!showCinemaStage && videoElement}
 
         {!solidOn && bgThumb && !sleeping && !videoActivo && (
           <div
@@ -3223,6 +3254,7 @@ export function LyricsView({
       >
         {showCinemaStage ? (
           <MemoCinemaLyricsStage
+            background={videoElement}
             lyrics={lyrics}
             currentLine={currentLine}
             wordIdx={wordIdx}

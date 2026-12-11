@@ -54,6 +54,16 @@ export function normalizeStatus(data) {
       desfase: normalizarDesfase(data.desfase),
     };
   }
+  // El backend ya está descargando/muxando: la pantalla se engancha al SSE
+  // sin repetir el POST (abrir/cerrar Letras rápido agotaba el límite).
+  if (data?.preparing) {
+    const raw = Number(data.progress);
+    return {
+      ...VIDEO_PREP_INITIAL,
+      status: VIDEO_PREP.PREPARING,
+      progress: Number.isFinite(raw) ? Math.min(100, Math.max(0, raw)) : 0,
+    };
+  }
   if (data?.sin_videoclip) {
     return { ...VIDEO_PREP_INITIAL, status: VIDEO_PREP.NO_VIDEO };
   }

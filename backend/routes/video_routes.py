@@ -42,7 +42,7 @@ def _mime_for(path) -> str:
 
 
 @router.post("/video/prepare/{video_id}")
-@limiter.limit("5/minute")
+@limiter.limit("30/minute")
 async def prepare_background_video(
     request: Request, video_id: str, oficial: int = 1, max_alto: int | None = None
 ):
@@ -65,6 +65,11 @@ async def prepare_background_video(
     if calidad_suficiente(video_id, max_alto):
         # Ya está: se marca «done» para que quien abra el SSE cierre enseguida.
         video_progress[video_id] = {"status": "done", "progress": 100, "error": None}
+        return {"ok": True, "already": True}
+    # Abrir/cerrar Letras rápido no debe lanzar otra descarga: si ya hay una
+    # preparación en marcha, se responde «already» y la pantalla sigue el SSE.
+    en_curso = video_progress.get(video_id)
+    if en_curso and en_curso.get("status") in ("downloading", "muxing"):
         return {"ok": True, "already": True}
     video_progress[video_id] = {"status": "downloading", "progress": 0, "error": None}
     thread = threading.Thread(
@@ -121,6 +126,16 @@ async def video_status(video_id: str, oficial: int = 1, max_alto: int | None = N
     require_valid_video_id(video_id)
     if calidad_suficiente(video_id, max_alto):
         return {"prepared": True, "desfase": desfase_guardado(video_id)}
+    # Una preparación en marcha se informa para que la pantalla se enganche
+    # al SSE sin repetir el POST al abrir Letras otra vez.
+    en_curso = video_progress.get(video_id)
+    if en_curso and en_curso.get("status") in ("downloading", "muxing"):
+        return {
+            "prepared": False,
+            "sin_videoclip": False,
+            "preparing": True,
+            "progress": int(en_curso.get("progress") or 0),
+        }
     return {
         "prepared": False,
         "sin_videoclip": bool(oficial) and sin_videoclip(video_id),

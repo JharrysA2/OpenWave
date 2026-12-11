@@ -32,6 +32,13 @@ describe("lyricsVideo", () => {
       expect(normalizeStatus(null).status).toBe(VIDEO_PREP.IDLE);
     });
 
+    it("preparando → PREPARING con progreso, para no repetir el POST", () => {
+      const state = normalizeStatus({ prepared: false, preparing: true, progress: 42 });
+      expect(state.status).toBe(VIDEO_PREP.PREPARING);
+      expect(state.progress).toBe(42);
+      expect(normalizeStatus({ preparing: true, progress: 500 }).progress).toBe(100);
+    });
+
     it("conserva el desfase medido y descarta los inválidos", () => {
       expect(normalizeStatus({ prepared: true, desfase: 12.34 }).desfase).toBe(12.34);
       expect(normalizeStatus({ prepared: true, desfase: "x" }).desfase).toBe(0);

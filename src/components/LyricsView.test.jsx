@@ -1671,6 +1671,46 @@ describe("LyricsView — vídeo de fondo", () => {
     expect(screen.queryByTestId("lyrics-video-progress")).not.toBeInTheDocument();
   });
 
+  it("si el backend ya prepara el vídeo, sigue el SSE sin repetir el POST", async () => {
+    conAjuste();
+    const es = stubEventSource();
+    mockApiGet.mockImplementation((path) => {
+      if (path.startsWith("/lyrics/")) return Promise.resolve({ lyrics: null });
+      if (path.startsWith("/video/status/")) {
+        return Promise.resolve({ prepared: false, preparing: true, progress: 42 });
+      }
+      return Promise.resolve({});
+    });
+
+    renderLyrics();
+    await waitFor(() => expect(es()).not.toBeNull());
+    expect(mockApiPost).not.toHaveBeenCalled();
+
+    act(() => es().onmessage({ data: JSON.stringify({ status: "downloading", progress: 42 }) }));
+    expect(await screen.findByTestId("lyrics-video-progress")).toHaveTextContent(
+      "Preparando el vídeo… 42%",
+    );
+  });
+
+  it("un 429 del preparador no muestra error: se engancha al progreso", async () => {
+    conAjuste();
+    const es = stubEventSource();
+    mockApiGet.mockImplementation((path) => {
+      if (path.startsWith("/lyrics/")) return Promise.resolve({ lyrics: null });
+      if (path.startsWith("/video/status/")) return Promise.resolve({ prepared: false });
+      return Promise.resolve({});
+    });
+    mockApiPost.mockRejectedValue(Object.assign(new Error("HTTP 429"), { status: 429 }));
+
+    renderLyrics({ audioRef: { current: { currentTime: 0, paused: true } } });
+
+    await waitFor(() => expect(es()).not.toBeNull());
+    expect(screen.queryByTestId("lyrics-video-error")).not.toBeInTheDocument();
+
+    act(() => es().onmessage({ data: JSON.stringify({ status: "done", progress: 100 }) }));
+    expect(await screen.findByTestId("lyrics-video")).toBeInTheDocument();
+  });
+
   it("si ya está preparado pinta el vídeo sin preparar nada", async () => {
     conAjuste();
     mockApiGet.mockImplementation((path) => {

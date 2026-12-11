@@ -1887,6 +1887,7 @@ describe("LyricsView — vídeo de fondo", () => {
       currentTime: 10,
       paused: true,
       ended: false,
+      readyState: 4,
     });
     renderLyrics({ audioRef: { current: audio } });
     const video = await screen.findByTestId("lyrics-video");
@@ -1917,6 +1918,29 @@ describe("LyricsView — vídeo de fondo", () => {
     // seek lo pausaba (se veía como un reinicio).
     expect(orden[0]).toBe("seek:50");
     expect(orden).toContain("play");
+  });
+
+  it("no arranca el vídeo hasta que el audio suena de verdad (no solo play())", async () => {
+    preparado();
+    const audio = Object.assign(new EventTarget(), {
+      currentTime: 0,
+      paused: false,
+      ended: false,
+      readyState: 1, // play() llamado, pero aún sin datos
+    });
+    renderLyrics({ audioRef: { current: audio } });
+    const video = await screen.findByTestId("lyrics-video");
+
+    const play = vi.fn(() => Promise.resolve());
+    video.play = play;
+
+    act(() => audio.dispatchEvent(new Event("play")));
+    expect(play).not.toHaveBeenCalled();
+
+    audio.readyState = 4;
+    audio.currentTime = 0.1;
+    act(() => audio.dispatchEvent(new Event("playing")));
+    expect(play).toHaveBeenCalled();
   });
 
   it("el clip llena el área de letras con zoom, sea cual sea su aspecto", async () => {

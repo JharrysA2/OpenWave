@@ -1753,6 +1753,11 @@ export function LyricsView({
     if (!video) return undefined;
     // El `<audio>` real avisa por eventos (en los tests el ref es parcial).
     const conEventos = typeof audio?.addEventListener === "function";
+    // `play()` del audio deja `paused=false` mientras todavía carga; si el
+    // vídeo arrancase ahí, al empezar el sonido habría que retrocederlo. Solo
+    // se considera que el audio "va" tras `playing` (o si ya va avanzado de
+    // una apertura a mitad de canción).
+    let audioStarted = false;
 
     // Un paso del plan: pausar si no se ve; si no, seguir al audio.
     const aplicar = () => {
@@ -1760,19 +1765,23 @@ export function LyricsView({
       // Se lee del ref y no del elemento capturado: al acabar un fundido
       // cruzado los dos `<audio>` intercambian papeles (`usePlayer`).
       const a = audioRef?.current;
+      const enMarcha =
+        Boolean(a && !a.paused && !a.seeking && a.readyState >= 2) &&
+        (audioStarted || (Number.isFinite(a.currentTime) && a.currentTime > 0.05));
       // Con la ventana oculta o un modal encima el vídeo no se ve: se pausa y
       // deja de decodificar (ahorro real); al volver, el mismo plan lo
       // reanuda y re-sincroniza con el audio.
-      const plan = oculto
-        ? { play: false, seekTo: null }
-        : planVideoSync({
-            audioTime: a?.currentTime,
-            videoTime: video.currentTime,
-            audioPaused: a ? a.paused : true,
-            videoEnded: video.ended,
-            videoDuration: video.duration,
-            desfase: videoState.desfase ?? 0,
-          });
+      const plan =
+        oculto || !enMarcha
+          ? { play: false, seekTo: null }
+          : planVideoSync({
+              audioTime: a?.currentTime,
+              videoTime: video.currentTime,
+              audioPaused: false,
+              videoEnded: video.ended,
+              videoDuration: video.duration,
+              desfase: videoState.desfase ?? 0,
+            });
       // PRIMERO la posición y después play/pausa. Al revés, el clip arranca
       // en 0, el seek posterior lo pausa/reinicia y se veía como un reinicio
       // al reabrir Letras o al adelantar la canción.
@@ -1789,8 +1798,7 @@ export function LyricsView({
       }
     };
 
-    // El audio manda el ritmo; el vídeo avisa de su propio estado (`autoPlay`
-    // lo arranca solo, así que hay que poder pararlo en cuanto arranca).
+    // El audio manda el ritmo; el vídeo avisa de su propio estado.
     const eventosAudio = [
       "timeupdate",
       "seeked",
@@ -1800,13 +1808,30 @@ export function LyricsView({
       "pause",
       "waiting",
       "stalled",
+      "canplay",
+      "canplaythrough",
+      "loadeddata",
+      "loadstart",
+      "emptied",
       "ratechange",
       "loadedmetadata",
       "durationchange",
       "ended",
     ];
     const eventosVideo = ["play", "playing", "pause", "ended", "loadedmetadata", "seeked"];
-    if (conEventos) eventosAudio.forEach((ev) => audio.addEventListener(ev, aplicar));
+    const onAudio = (e) => {
+      const a = audioRef?.current;
+      if (!a) return;
+      if (e.type === "playing" || (e.type === "timeupdate" && !a.paused && a.currentTime > 0.05)) {
+        audioStarted = true;
+      } else if (
+        ["pause", "waiting", "stalled", "seeking", "loadstart", "emptied", "ended"].includes(e.type)
+      ) {
+        audioStarted = false;
+      }
+      aplicar();
+    };
+    if (conEventos) eventosAudio.forEach((ev) => audio.addEventListener(ev, onAudio));
     eventosVideo.forEach((ev) => video.addEventListener(ev, aplicar));
     // El fichero es local y `loadedmetadata` puede llegar antes de que este
     // efecto se enganche. Si aún no hay metadata, el primer `aplicar` no
@@ -1816,7 +1841,7 @@ export function LyricsView({
     if (esperandoMetadata) video.addEventListener("loadedmetadata", aplicar);
     aplicar();
     return () => {
-      if (conEventos) eventosAudio.forEach((ev) => audio.removeEventListener(ev, aplicar));
+      if (conEventos) eventosAudio.forEach((ev) => audio.removeEventListener(ev, onAudio));
       eventosVideo.forEach((ev) => video.removeEventListener(ev, aplicar));
       if (esperandoMetadata) video.removeEventListener("loadedmetadata", aplicar);
     };
@@ -2571,8 +2596,6 @@ export function LyricsView({
     !overlayOpen;
   const { pulse: cinemaBeatPulse, strength: cinemaBeatStrength } = useBeatPulse({
     audioRef,
-    videoRef,
-    videoActive: videoActivo,
     enabled: cinemaBeatOn,
     videoId: song?.videoId || "",
     downloaded,

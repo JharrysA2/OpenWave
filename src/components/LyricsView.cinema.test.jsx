@@ -162,6 +162,8 @@ describe("LyricsView — integración Cine", () => {
     expect(panel).toHaveAttribute("aria-hidden", "true");
     const toggle = screen.getByRole("button", { name: "Mostrar portada" });
     expect(video.style.left).toBe("0px");
+    expect(video.style.width).toBe("calc(100% - 0px)");
+    expect(screen.getByTestId("lyrics-dim").style.background).toContain(".58");
 
     fireEvent.click(toggle);
     expect(screen.getByRole("button", { name: "Ocultar portada" })).toBeInTheDocument();
@@ -184,8 +186,16 @@ describe("LyricsView — integración Cine", () => {
       y: 0,
       toJSON: () => {},
     });
-    act(() => containerObserver.callback());
+    const stageBefore = screen.getByTestId("cinema-stage");
+    const videoBefore = screen.getByTestId("lyrics-video");
+    act(() => {
+      containerObserver.callback();
+      containerObserver.callback();
+    });
     expect(video.style.left).toBe("380px");
+    expect(video.style.width).toBe("calc(100% - 380px)");
+    expect(screen.getByTestId("cinema-stage")).toBe(stageBefore);
+    expect(screen.getByTestId("lyrics-video")).toBe(videoBefore);
   });
 
   it("el ojo oculta Cine y conserva el vídeo de fondo", async () => {
@@ -260,5 +270,87 @@ describe("LyricsView — integración Cine", () => {
     render(ui({ progressRef: { current: 1.5 } }, true));
 
     expect(await screen.findByTestId("cinema-stage")).toHaveClass("is-lite");
+  });
+
+  it("pasa lite también cuando solo blur está desactivado", async () => {
+    saveSettings({ perfMode: "custom", perfBlur: false, perfAnim: true });
+    render(ui({ progressRef: { current: 1.5 } }, true));
+
+    expect(await screen.findByTestId("cinema-stage")).toHaveClass("is-lite");
+  });
+
+  it("actualiza wordIdx por palabra sin remontar el escenario ni duplicar el vídeo", async () => {
+    saveSettings({ lyricsVideoBg: true });
+    mockLyrics(["[00:00.00]Una frase con varias palabras", "[00:10.00]Otra línea"]);
+    const progressRef = { current: 5.5 };
+    renderLyrics({ progressRef });
+    const stage = await screen.findByTestId("cinema-stage");
+    const video = await screen.findByTestId("lyrics-video");
+
+    await waitFor(() => expect(screen.getByTestId("cinema-word-3")).toHaveClass("is-current"));
+    expect(screen.getByTestId("cinema-word-4")).toHaveClass("is-future");
+    expect(stage).not.toHaveClass("is-static");
+
+    act(() => {
+      progressRef.current = 7.5;
+    });
+    await waitFor(() => expect(screen.getByTestId("cinema-word-4")).toHaveClass("is-current"));
+    expect(screen.getByTestId("cinema-word-4")).toHaveTextContent("PALABRAS");
+    expect(screen.getByTestId("cinema-stage")).toBe(stage);
+    expect(screen.getByTestId("lyrics-video")).toBe(video);
+    expect(document.querySelectorAll("video")).toHaveLength(1);
+  });
+
+  it("resetea la palabra al cambiar de canción y no muestra futuras", async () => {
+    saveSettings();
+    const { rerender } = renderLyrics({ progressRef: { current: 6.5 } });
+    await screen.findByTestId("cinema-stage");
+    await waitFor(() => expect(screen.getByTestId("cinema-word-1")).toHaveClass("is-future"));
+
+    const nextSong = { ...song, videoId: "cine-2", title: "Otra canción", artist: "Otro artista" };
+    const nextProgress = { current: 0 };
+    rerender(ui({ song: nextSong, progressRef: nextProgress }));
+    await waitFor(() => expect(screen.queryByTestId("cinema-word-0")).not.toBeInTheDocument());
+
+    act(() => {
+      nextProgress.current = 1.5;
+    });
+    await waitFor(() => expect(screen.getByTestId("cinema-word-0")).toHaveClass("is-current"));
+    expect(screen.getByTestId("cinema-word-1")).toHaveClass("is-future");
+    expect(screen.getByTestId("cinema-word-1")).toHaveTextContent("UNO");
+    expect(screen.getByTestId("cinema-title-card")).toHaveTextContent("Otra canción");
+  });
+
+  it("mantiene wordIdx quieto en pausa", async () => {
+    saveSettings();
+    mockLyrics(["[00:00.00]Una frase con varias palabras", "[00:10.00]Otra línea"]);
+    const audio = Object.assign(new EventTarget(), {
+      currentTime: 5.5,
+      paused: false,
+      ended: false,
+    });
+    const emit = (event) =>
+      act(() => {
+        audio.dispatchEvent(new Event(event));
+      });
+
+    renderLyrics({ audioRef: { current: audio }, progressRef: { current: 5.5 } });
+    await screen.findByTestId("cinema-stage");
+    await waitFor(() => expect(screen.getByTestId("cinema-word-3")).toHaveClass("is-current"));
+
+    audio.paused = true;
+    emit("pause");
+    audio.currentTime = 7.5;
+    await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    expect(screen.getByTestId("cinema-word-3")).toHaveClass("is-current");
+  });
+
+  it("con vídeo desactivado conserva portada y gradiente sin montar el clip", async () => {
+    saveSettings({ lyricsVideoBg: false });
+    renderLyrics({ progressRef: { current: 1.5 } });
+    expect(await screen.findByTestId("cinema-stage")).toBeInTheDocument();
+    expect(screen.queryByTestId("lyrics-video")).not.toBeInTheDocument();
+    expect(screen.getByTestId("lyrics-bg")).toBeInTheDocument();
+    expect(screen.getByTestId("lyrics-dim").style.background).toContain(".76");
   });
 });

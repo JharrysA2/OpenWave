@@ -14,6 +14,8 @@ const LYRICS = [
   { time: 28, text: "Mirar sin hacer ruido" },
 ];
 
+const CURRENT_SONG_VIDEO = "http://127.0.0.1:8765/video/file/eMUDCgaX9N4";
+
 const FRAMES = {
   title: { line: 0, word: 5, title: true },
   instinct: { line: 0, word: 5, title: false },
@@ -37,6 +39,9 @@ export function CinemaPreview() {
   const [animate, setAnimate] = useState(!frame.name);
   const [showTitle, setShowTitle] = useState(frame.title);
   const [selectedMode, setSelectedMode] = useState("auto");
+  const [videoSrc] = useState(
+    () => new URLSearchParams(window.location.search).get("video") || CURRENT_SONG_VIDEO,
+  );
   const words = useMemo(() => cinemaWords(LYRICS[currentLine].text), [currentLine]);
   const actualMode = cinemaMode(LYRICS[currentLine].text, currentLine);
 
@@ -65,6 +70,16 @@ export function CinemaPreview() {
     >
       <div className="cinema-preview-media" aria-hidden="true">
         <img src="/logo-plate.png" alt="" />
+        <video
+          className="cinema-preview-video"
+          data-testid="cinema-preview-video"
+          src={videoSrc}
+          autoPlay
+          muted
+          loop
+          playsInline
+          preload="auto"
+        />
       </div>
       <div className="cinema-preview-stage">
         <CinemaLyricsStage

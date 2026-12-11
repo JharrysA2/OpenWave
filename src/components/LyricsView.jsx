@@ -37,6 +37,8 @@ import { codeFromReason } from "../utils/errorCodes";
 import { StatusState } from "./StatusState";
 import { KaraokeWords } from "./lyrics/KaraokeWords";
 import { CinemaLyricsStage } from "./lyrics/CinemaLyricsStage";
+
+const MemoCinemaLyricsStage = React.memo(CinemaLyricsStage);
 import { useSettings } from "../contexts/useSettings";
 import { useOverlayLayer, useOverlayActive } from "../hooks/useOverlayLayer";
 import { useEscClose } from "../hooks/useEscape";
@@ -1457,7 +1459,7 @@ export function LyricsView({
   const { settings, updateSetting } = useSettings();
   const lyricsVisible = settings.lyricsVisible !== false;
   const cinemaStyle = settings.lyricsStyle === "cinema";
-  const { visible, solidOn, sleeping, animOn } = usePerformance();
+  const { visible, solidOn, sleeping, animOn, blurOn } = usePerformance();
   const [lyrics, setLyrics] = useState(null);
   const [loading, setLoading] = useState(false);
   const [source, setSource] = useState(null);
@@ -2487,6 +2489,7 @@ export function LyricsView({
   const textAlign = settings.lyricsTextPos === "center" ? "center" : "left";
   const cinemaPanelHidden = showCinemaStage && !cinemaPanelOpen;
   const defaultVideoLeft = cinemaPanelHidden ? 0 : 380;
+  const cinemaLite = !animOn || !blurOn || solidOn;
   // El vídeo ocupa la capa 1 (en vez de la portada) cuando está listo.
   const videoActivo = !solidOn && !sleeping && isVideoReady(videoState);
 
@@ -3192,7 +3195,7 @@ export function LyricsView({
         }}
       >
         {showCinemaStage ? (
-          <CinemaLyricsStage
+          <MemoCinemaLyricsStage
             lyrics={lyrics}
             currentLine={currentLine}
             wordIdx={wordIdx}
@@ -3205,7 +3208,7 @@ export function LyricsView({
             artist={song?.artist}
             showTitle={showCinemaTitle}
             onTitleDone={handleCinemaTitleDone}
-            lite={!animOn || solidOn}
+            lite={cinemaLite}
           />
         ) : (
           <div

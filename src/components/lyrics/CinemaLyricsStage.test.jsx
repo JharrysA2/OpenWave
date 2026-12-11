@@ -1,6 +1,8 @@
 import React from "react";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { CinemaLyricsStage } from "./CinemaLyricsStage";
 
 const LYRICS = [
@@ -13,6 +15,7 @@ const LYRICS = [
 let stageSize;
 let observers;
 let mediaMatches;
+let measureRowReads;
 
 class ResizeObserverMock {
   constructor(callback) {
@@ -49,6 +52,7 @@ beforeEach(() => {
   stageSize = { width: 1280, height: 720 };
   observers = [];
   mediaMatches = false;
+  measureRowReads = 0;
   vi.stubGlobal("ResizeObserver", ResizeObserverMock);
   vi.stubGlobal(
     "matchMedia",
@@ -63,6 +67,7 @@ beforeEach(() => {
       return { ...stageSize, top: 0, left: 0, right: stageSize.width, bottom: stageSize.height };
     }
     if (this.classList.contains("cinema-measure-row")) {
+      measureRowReads += 1;
       const width = this.textContent.length * 62;
       return { width, height: 84, top: 0, left: 0, right: width, bottom: 84 };
     }
@@ -154,11 +159,12 @@ describe("CinemaLyricsStage", () => {
     expect(onSeek).toHaveBeenCalledTimes(1);
   });
 
-  it("monta diez extrusiones y las elimina en lite", () => {
+  it("monta ocho extrusiones y un eco, y los elimina en lite", () => {
     const { container, rerender } = renderStage();
-    expect(container.querySelectorAll(".cinema-copy--extrusion")).toHaveLength(10);
-    expect(container.querySelectorAll(".cinema-copy--echo")).toHaveLength(2);
+    expect(container.querySelectorAll(".cinema-copy--extrusion")).toHaveLength(8);
+    expect(container.querySelectorAll(".cinema-copy--echo")).toHaveLength(1);
     expect(container.querySelector(".cinema-grain")).toBeInTheDocument();
+    expect(container.querySelector(".cinema-scanlines")).toBeInTheDocument();
 
     rerender(
       <CinemaLyricsStage
@@ -173,6 +179,8 @@ describe("CinemaLyricsStage", () => {
     );
     expect(container.querySelectorAll(".cinema-copy--extrusion")).toHaveLength(0);
     expect(container.querySelector(".cinema-grain")).not.toBeInTheDocument();
+    expect(container.querySelector(".cinema-scanlines")).not.toBeInTheDocument();
+    expect(container.querySelector(".cinema-word-pulse")).not.toBeInTheDocument();
     expect(screen.getByTestId("cinema-stage")).toHaveClass("is-lite", "is-static");
   });
 
@@ -219,6 +227,59 @@ describe("CinemaLyricsStage", () => {
       />,
     );
     expect(container.querySelector(".cinema-line-motion.is-exiting")).not.toBeInTheDocument();
+    expect(container.querySelector(".cinema-word-pulse")).not.toBeInTheDocument();
+  });
+
+  it("activa la entrada de la palabra nueva y reinicia el pulso del bloque", async () => {
+    const { container, rerender } = renderStage({ wordIdx: 1 });
+    const oldWord = screen.getByTestId("cinema-word-1");
+    await waitFor(() => expect(container.querySelector(".cinema-word-pulse")).not.toBeNull());
+    const oldPulse = container.querySelector(".cinema-word-pulse");
+
+    rerender(
+      <CinemaLyricsStage
+        lyrics={LYRICS}
+        currentLine={0}
+        wordIdx={2}
+        accentColor="#a78bfa"
+        baseFontPx={36}
+        animate
+        clickSeek
+      />,
+    );
+
+    const newWord = screen.getByTestId("cinema-word-2");
+    expect(newWord).toHaveClass("is-current");
+    expect(newWord).not.toBe(oldWord);
+    await waitFor(() => expect(container.querySelector(".cinema-word-pulse")).toBe(oldPulse));
+    expect(oldPulse).toHaveAttribute("data-pulse", "0-2");
+    expect(oldPulse).toHaveAttribute("data-pulse", "0-2");
+    expect(screen.getByTestId("cinema-word-1")).not.toHaveClass("is-current");
+    expect(screen.getByTestId("cinema-word-3")).toHaveClass("is-future");
+  });
+
+  it("no vuelve a medir las filas al avanzar de palabra", () => {
+    const { rerender } = renderStage();
+    const before = measureRowReads;
+    rerender(
+      <CinemaLyricsStage
+        lyrics={LYRICS}
+        currentLine={0}
+        wordIdx={3}
+        accentColor="#a78bfa"
+        baseFontPx={36}
+        animate
+      />,
+    );
+    expect(measureRowReads).toBe(before);
+  });
+
+  it("usa CRT pre-renderizado sin blur de filtro ni fondo opaco", () => {
+    const css = readFileSync(join(process.cwd(), "src/styles/cinema.css"), "utf8");
+    expect(css).not.toMatch(/filter:\s*blur\(/);
+    expect(css).toContain("background: transparent");
+    expect(css).toContain("cinema-scanlines.png");
+    expect(css).toContain("mask-size: 4px 4px");
   });
 
   it("presenta la tarjeta Bodoni y avisa al terminar", () => {

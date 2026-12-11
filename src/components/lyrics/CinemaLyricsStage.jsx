@@ -10,7 +10,7 @@ import {
 } from "../../utils/cinemaLayout";
 import "../../styles/cinema.css";
 
-const EXTRUSION_COUNT = 10;
+const EXTRUSION_COUNT = 8;
 const EXIT_MS = 200;
 const TITLE_HOLD_MS = 2200;
 const TITLE_DONE_MS = 2420;
@@ -122,11 +122,24 @@ function CinemaTextCopy({ rows, wordIdx, className, current = false, testWords =
   );
 }
 
-function CinemaLine({ visual, active, clickSeek, onSeek, lite }) {
+function CinemaLine({ visual, active, clickSeek, onSeek, lite, motion }) {
   const { index, rows, words, wordIdx, mode, layout, time } = visual;
   const repeated = hasRepetition(words);
-  const glitch = active && cinemaHasGlitch(index);
+  const glitch = active && motion && !lite && cinemaHasGlitch(index);
   const visibleText = words.slice(0, Math.max(0, wordIdx + 1)).join(" ");
+  const pulseRef = useRef(null);
+  const pulse = motion && !lite && mode !== "void";
+
+  useEffect(() => {
+    if (!pulse || !pulseRef.current?.getAnimations) return;
+    // Reinicia la keyframe ya montada; no cambia clases, layout ni texturas.
+    pulseRef.current.getAnimations().forEach((animation) => {
+      if (animation.animationName === "cinema-word-block-pulse") {
+        animation.cancel();
+        animation.play();
+      }
+    });
+  }, [pulse, index, wordIdx]);
   const copies = (
     <>
       {!lite && mode !== "void" && (
@@ -134,14 +147,8 @@ function CinemaLine({ visual, active, clickSeek, onSeek, lite }) {
           <CinemaTextCopy
             rows={rows}
             wordIdx={wordIdx}
-            current={active}
+            current={false}
             className="cinema-copy--echo cinema-copy--echo-far"
-          />
-          <CinemaTextCopy
-            rows={rows}
-            wordIdx={wordIdx}
-            current={active}
-            className="cinema-copy--echo cinema-copy--echo-near"
           />
         </>
       )}
@@ -154,7 +161,7 @@ function CinemaLine({ visual, active, clickSeek, onSeek, lite }) {
               key={depth}
               rows={rows}
               wordIdx={wordIdx}
-              current={active}
+              current={false}
               className="cinema-copy--extrusion"
               style={{
                 zIndex: EXTRUSION_COUNT - depth,
@@ -167,7 +174,7 @@ function CinemaLine({ visual, active, clickSeek, onSeek, lite }) {
         <CinemaTextCopy
           rows={rows}
           wordIdx={wordIdx}
-          current={active}
+          current={false}
           className="cinema-copy--bloom"
         />
       )}
@@ -178,14 +185,6 @@ function CinemaLine({ visual, active, clickSeek, onSeek, lite }) {
         testWords={active}
         className="cinema-copy--front"
       />
-      {!lite && mode !== "void" && (
-        <CinemaTextCopy
-          rows={rows}
-          wordIdx={wordIdx}
-          current={active}
-          className="cinema-copy--scanlines"
-        />
-      )}
     </>
   );
 
@@ -197,35 +196,41 @@ function CinemaLine({ visual, active, clickSeek, onSeek, lite }) {
         }`}
       >
         <div
-          className={`cinema-line-frame cinema-line--${mode} ${repeated ? "has-repetition" : ""}`}
-          style={{
-            width: `${layout.width}px`,
-            height: `${layout.height}px`,
-            maxWidth: `${layout.targetPercent * 100}%`,
-            maxHeight: "65%",
-          }}
-          data-testid={active ? "cinema-layout" : undefined}
+          ref={pulseRef}
+          className={pulse ? "cinema-word-pulse" : undefined}
+          data-pulse={`${index}-${wordIdx}`}
         >
-          <button
-            type="button"
-            className={`cinema-line-button ${clickSeek && active ? "is-seekable" : ""}`}
-            disabled={!clickSeek || !active}
-            aria-label={active ? `Buscar: ${visibleText}` : undefined}
-            tabIndex={active && clickSeek ? 0 : -1}
-            onClick={() => {
-              if (active && clickSeek && Number.isFinite(time)) onSeek?.(time);
+          <div
+            className={`cinema-line-frame cinema-line--${mode} ${repeated ? "has-repetition" : ""}`}
+            style={{
+              width: `${layout.width}px`,
+              height: `${layout.height}px`,
+              maxWidth: `${layout.targetPercent * 100}%`,
+              maxHeight: "65%",
             }}
+            data-testid={active ? "cinema-layout" : undefined}
           >
-            <div
-              className="cinema-line-scale"
-              style={{
-                "--cinema-scale-x": layout.scaleX,
-                "--cinema-font-size": `${layout.fontSize}px`,
+            <button
+              type="button"
+              className={`cinema-line-button ${clickSeek && active ? "is-seekable" : ""}`}
+              disabled={!clickSeek || !active}
+              aria-label={active ? `Buscar: ${visibleText}` : undefined}
+              tabIndex={active && clickSeek ? 0 : -1}
+              onClick={() => {
+                if (active && clickSeek && Number.isFinite(time)) onSeek?.(time);
               }}
             >
-              <div className="cinema-type-stack">{copies}</div>
-            </div>
-          </button>
+              <div
+                className="cinema-line-scale"
+                style={{
+                  "--cinema-scale-x": layout.scaleX,
+                  "--cinema-font-size": `${layout.fontSize}px`,
+                }}
+              >
+                <div className="cinema-type-stack">{copies}</div>
+              </div>
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -284,14 +289,18 @@ export function CinemaLyricsStage({
     measurement.key === measurementKey && measurement.widths.length === rows.length
       ? measurement.widths
       : rows.map(estimateCinemaRowWidth);
-  const layout = fitCinemaLayout({
-    rowWidths: rowWidths.length ? rowWidths : [1],
-    rowCount: rows.length,
-    width: size.width,
-    height: size.height,
-    baseFontPx: base,
-    mode,
-  });
+  const layout = useMemo(
+    () =>
+      fitCinemaLayout({
+        rowWidths: rowWidths.length ? rowWidths : [1],
+        rowCount: rows.length,
+        width: size.width,
+        height: size.height,
+        baseFontPx: base,
+        mode,
+      }),
+    [rowWidths, rows.length, size.width, size.height, base, mode],
+  );
   const palette = useMemo(() => cinemaPalette(accentColor), [accentColor]);
   const visual = {
     index: active,
@@ -401,6 +410,7 @@ export function CinemaLyricsStage({
               active={false}
               clickSeek={false}
               lite={lite}
+              motion={false}
             />
           )}
           <CinemaLine
@@ -410,6 +420,7 @@ export function CinemaLyricsStage({
             clickSeek={clickSeek}
             onSeek={onSeek}
             lite={lite}
+            motion={motion}
           />
           <p className="cinema-sr-only" aria-live="off">
             {words.slice(0, Math.max(0, activeWord + 1)).join(" ")}
@@ -427,6 +438,7 @@ export function CinemaLyricsStage({
       )}
       {artist && active >= 0 && !titleCard.visible && <div className="cinema-artist">{artist}</div>}
       <div className="cinema-vignette" aria-hidden="true" />
+      {!lite && <div className="cinema-scanlines" aria-hidden="true" />}
       {!lite && <div className="cinema-grain" aria-hidden="true" />}
       {titleCard.visible && (
         <div

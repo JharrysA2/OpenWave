@@ -13,6 +13,7 @@ proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/spec/v2.0.
 
 ### Corregido
 
+- **Integración de Cine.** El escenario se memoiza sin bloquear el reloj por palabra, conserva su identidad al avanzar y recibe `lite` también cuando blur está desactivado. El vídeo o la portada siguen visibles con el escenario transparente, el panel alterna 380↔0 sin bucles de `ResizeObserver` y se verifican cambio de canción, seek, ojo, título y fallback a lista.
 - **Parpadeo al abrir Letras con Skia.** El fondo grande hacía un fundido de opacidad al montar y Skia colaba un frame de la pantalla anterior. En Linux el fondo se monta sin ese fundido y los overlays no ejecutan animaciones de entrada. El resto de animaciones sigue.
 - **Compositor Skia en Linux.** TextureMapper dejaba parches al recomponer el blur. La app vuelve a Skia por defecto; el flash de apertura se evita montando los overlays de Linux sin animación de entrada y sin el fundido de opacidad del fondo de Letras.
 - **Las descargas usan las cookies y la mejor fuente de audio.** yt-dlp sube a 2026.11.23. El cliente `android` ya no recibe los formatos de audio y yt-dlp lo descarta cuando hay cookies; ahora se intenta primero `bestaudio` con `cookies.txt` y los clientes por defecto, luego sin sesión, cookies del navegador, `android` y el itag 18 como último recurso. Se habilitan todos los runtimes de JS y el JSON de cada descarga guarda `sourceFormat` y `sourceAbr`.
@@ -66,7 +67,7 @@ proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/spec/v2.0.
 ## Interno
 
 ### Empaquetado
-- Paquete Arch `openwave 1.3.2-13` (`packaging/arch/openwave-1.3.2-13-x86_64.pkg.tar.zst`, 146,16 MiB, 9991 ficheros). SHA-256: `9c9d372128f4ed052bf8d087a00aa84c645cc5d7c00038092edb8ab0c88fb406`. No cambia la versión de la app.
+- Paquete Arch `openwave 1.3.2-14` (`packaging/arch/openwave-1.3.2-14-x86_64.pkg.tar.zst`, 146,17 MiB, 9991 ficheros). SHA-256: `adef970836dd2f4057cabb41d05e9a9e870f1fb81a40fef91d92dd0613ba7406`. No cambia la versión de la app.
 
 ### Corregido
 - Los paquetes de Linux de una release ya no dependen de la memoria: `scripts/package-linux.sh` construye `.deb`, `.AppImage` y `.pkg.tar.zst` de una vez (con el workaround del `strip` embebido en linuxdeploy, que no sabe tratar las secciones `.relr.dyn` de las libs actuales y abortaba el AppImage), y `AGENTS.md`, `docs/release.md` y la skill de release incluyen el paso de `gh release upload` — el workflow solo sube el MSI.

@@ -998,6 +998,11 @@ sobre una **copia oculta** del audio, no sobre el `<audio>` principal:
   ~30–70 ms. La copia añade el desfase de sincronía con el audio principal
   (se corrige si supera 0,2 s); si se busca mucho, el beat puede tardar un
   instante en reengancharse.
+- El vídeo de fondo vive **fuera** del escenario Cine. Con el clip, el
+  escenario usa `has-video` (`isolation: auto`, `contain: layout`, blend modes
+  normales): el grupo aislado del escenario podía taparlo y dejar congelado su
+  repintado en WebKitGTK/Skia. El velo general baja a `.34` para que el vídeo
+  se vea.
 - Se enciende solo con Cine visible, Animación activa, sin `lite`, con la
   ventana visible y sin overlays. El `AudioContext` se crea una vez; la copia
   se destruye al cerrar Cine. El coste es una segunda decodificación de audio

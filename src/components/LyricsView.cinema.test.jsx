@@ -189,7 +189,7 @@ describe("LyricsView — integración Cine", () => {
     expect(await screen.findByTestId("cinema-stage")).toBeInTheDocument();
   });
 
-  it("el panel alterna 0↔380 y en Cine el vídeo llena el escenario", async () => {
+  it("el panel alterna 0↔380 y el vídeo queda fuera del escenario con has-video", async () => {
     saveSettings({ lyricsVideoBg: true });
     renderLyrics({ progressRef: { current: 1.5 } });
     const stage = await screen.findByTestId("cinema-stage");
@@ -198,13 +198,12 @@ describe("LyricsView — integración Cine", () => {
 
     expect(panel.style.width).toBe("0px");
     expect(panel).toHaveAttribute("aria-hidden", "true");
-    // En Cine el clip se monta DENTRO del escenario: la capa aislada de
-    // Cine no lo tapa y el panel/cola quedan fuera (el escenario ya es el
-    // área de letras).
-    expect(stage).toContainElement(video);
-    expect(video.style.width).toBe("100%");
-    expect(video.style.height).toBe("100%");
-    expect(screen.getByTestId("lyrics-dim").style.background).toContain(".58");
+    // El vídeo vive fuera del escenario (capa de fondo); el escenario no se
+    // aísla para no taparlo ni congelar la composición.
+    expect(stage).not.toContainElement(video);
+    expect(stage).toHaveClass("has-video");
+    expect(video.style.width).toMatch(/^calc\(100% - /);
+    expect(screen.getByTestId("lyrics-dim").style.background).toContain(".34");
 
     const toggle = screen.getByRole("button", { name: "Mostrar portada" });
     fireEvent.click(toggle);
@@ -228,8 +227,10 @@ describe("LyricsView — integración Cine", () => {
     );
     expect(screen.getByTestId("cinema-stage")).toBeInTheDocument();
     expect(screen.getByTestId("lyrics-video")).toBeInTheDocument();
-    // El vídeo está dentro de la columna oculta, pero se re-muestra solo él.
-    expect(screen.getByTestId("lyrics-video").style.visibility).toBe("visible");
+    // El vídeo está en la capa de fondo, fuera de la columna que se oculta.
+    expect(screen.getByTestId("lyrics-scroll")).not.toContainElement(
+      screen.getByTestId("lyrics-video"),
+    );
   });
 
   it("al hacer clic en una palabra busca el tiempo de su línea", async () => {

@@ -286,7 +286,7 @@ function CinemaLine({
  * red ni reproductor. La sincronización solo cambia React en línea/palabra.
  */
 export function CinemaLyricsStage({
-  background = null,
+  hasVideo = false,
   lyrics = [],
   currentLine = -1,
   wordIdx = -1,
@@ -440,7 +440,7 @@ export function CinemaLyricsStage({
       ref={stageRef}
       className={`cinema-stage ${lite ? "is-lite" : ""} ${motion ? "" : "is-static"} ${
         reduced ? "is-reduced" : ""
-      }`}
+      } ${hasVideo ? "has-video" : ""}`}
       style={cssPalette}
       data-testid="cinema-stage"
       data-mode={mode}
@@ -450,10 +450,6 @@ export function CinemaLyricsStage({
       role="group"
       aria-label="Letras estilo Cine"
     >
-      {/* El clip de fondo va dentro del escenario: la capa aislada de Cine
-          (blend modes, grade y viñeta) se pinta encima y el vídeo no queda
-          tapado por el grupo de composición. */}
-      {background}
       <div className="cinema-grade" aria-hidden="true" />
       {active >= 0 && (
         <div className="cinema-lines">

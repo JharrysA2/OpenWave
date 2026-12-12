@@ -29,6 +29,19 @@
   font-family: "Archivo Black", "Arial Black", sans-serif;
 }
 
+/* Con vídeo detrás, el escenario NO debe ser un grupo aislado: en
+   WebKitGTK/Skia el grupo podía tapar el clip y congelar su repintado. */
+.cinema-stage.has-video {
+  isolation: auto;
+  contain: layout;
+}
+
+.cinema-stage.has-video .cinema-scanlines,
+.cinema-stage.has-video .cinema-grain,
+.cinema-stage.has-video .cinema-copy--bloom {
+  mix-blend-mode: normal;
+}
+
 .cinema-stage button {
   font: inherit;
 }

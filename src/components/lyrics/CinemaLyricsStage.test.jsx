@@ -117,12 +117,9 @@ describe("CinemaLyricsStage", () => {
     expect(container.querySelector(".cinema-sr-only")).toHaveTextContent("YO SIGO MI");
   });
 
-  it("monta el fondo (vídeo) dentro del escenario, bajo las capas de Cine", () => {
-    renderStage({ background: <div data-testid="fondo-video" /> });
-    const stage = screen.getByTestId("cinema-stage");
-    const fondo = screen.getByTestId("fondo-video");
-    expect(stage).toContainElement(fondo);
-    expect(stage.firstElementChild).toBe(fondo);
+  it("con vídeo detrás quita la capa aislada del escenario", () => {
+    renderStage({ hasVideo: true });
+    expect(screen.getByTestId("cinema-stage")).toHaveClass("has-video");
   });
 
   it("marca la línea activa con el rebote y la fuerza del beat", async () => {

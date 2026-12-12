@@ -88,12 +88,24 @@ export function useBeatPulse({ audioRef, enabled = false, videoId = "", download
     copia.crossOrigin = "anonymous";
     copia.preload = "auto";
     copia.playsInline = true;
+    // Algunos motores (WebKitGTK) tratan mejor un media element que está en
+    // el documento. Va fuera de pantalla y su salida está capturada por Web
+    // Audio, así que no se ve ni suena.
+    copia.setAttribute("aria-hidden", "true");
+    copia.style.position = "fixed";
+    copia.style.left = "-9999px";
+    copia.style.width = "1px";
+    copia.style.height = "1px";
+    copia.style.opacity = "0";
+    copia.style.pointerEvents = "none";
+    document.body.appendChild(copia);
 
     let source = null;
     try {
       source = ctx.createMediaElementSource(copia);
       source.connect(analyser);
     } catch {
+      copia.remove();
       return undefined;
     }
 
@@ -200,6 +212,7 @@ export function useBeatPulse({ audioRef, enabled = false, videoId = "", download
       try {
         source?.disconnect();
       } catch {}
+      copia.remove();
     };
   }, [enabled, videoId, downloaded]);
 

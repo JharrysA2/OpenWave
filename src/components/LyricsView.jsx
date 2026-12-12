@@ -2631,36 +2631,12 @@ export function LyricsView({
     }),
   };
 
-  // En Cine el vídeo se pinta DENTRO del escenario: así la capa aislada de
-  // Cine (blend modes, grade y viñeta) no lo tapa y sigue viéndose el clip.
-  // En Lista se queda en la capa de fondo con el encaje del panel.
+  // El vídeo vive en la capa de fondo, separado del escenario Cine: meterlo
+  // dentro del grupo aislado del escenario lo ocultaba y hacía más pesada su
+  // composición (se quedaba congelado). En Cine el escenario usa `has-video`
+  // para no aislar/tapar el clip.
   const videoElement = React.useMemo(() => {
     if (!videoActivo) return null;
-    const estiloCine = {
-      position: "absolute",
-      inset: 0,
-      width: "100%",
-      height: "100%",
-      objectFit: "cover",
-      objectPosition: "center",
-      contain: "paint",
-      // La columna de letras se oculta con `visibility: hidden` al usar el
-      // ojo; el vídeo debe seguir viéndose. `visibility` se hereda, pero un
-      // descendiente puede volver a `visible` sin mostrar el resto de Cine.
-      visibility: "visible",
-    };
-    const estiloLista = {
-      position: "absolute",
-      top: 0,
-      // Un `<video>` es un elemento REEMPLAZADO: con `top/bottom/left/right`
-      // no se estira —toma su tamaño intrínseco y deja hueco hasta el borde.
-      left: `${areaVideo?.left ?? defaultVideoLeft}px`,
-      width: `calc(100% - ${areaVideo?.left ?? defaultVideoLeft}px)`,
-      height: "100%",
-      objectFit: "cover",
-      objectPosition: "center",
-      contain: "paint",
-    };
     return (
       <video
         ref={videoRef}
@@ -2672,10 +2648,23 @@ export function LyricsView({
         onError={() =>
           setVideoState({ ...VIDEO_PREP_INITIAL, status: VIDEO_PREP.ERROR, error: "file" })
         }
-        style={showCinemaStage ? estiloCine : estiloLista}
+        style={{
+          position: "absolute",
+          top: 0,
+          // Un `<video>` es un elemento REEMPLAZADO: con `top/bottom/left/
+          // right` no se estira —toma su tamaño intrínseco y deja hueco hasta
+          // el borde—. Por eso el ancho y el alto van explícitos: así la caja
+          // es el área de letras y «cover» llena los dos ejes.
+          left: `${areaVideo?.left ?? defaultVideoLeft}px`,
+          width: `calc(100% - ${areaVideo?.left ?? defaultVideoLeft}px)`,
+          height: "100%",
+          objectFit: "cover",
+          objectPosition: "center",
+          contain: "paint",
+        }}
       />
     );
-  }, [videoActivo, showCinemaStage, song?.videoId, areaVideo?.left, defaultVideoLeft]);
+  }, [videoActivo, song?.videoId, areaVideo?.left, defaultVideoLeft]);
 
   if (!open || !song) return null;
 
@@ -2723,7 +2712,7 @@ export function LyricsView({
             no cuenta, y ahí se ve el fondo de la pantalla.
             En Cine el vídeo se monta dentro del escenario (ver más abajo);
             aquí solo va en Lista, para no duplicarlo. */}
-        {!showCinemaStage && videoElement}
+        {videoElement}
 
         {!solidOn && bgThumb && !sleeping && !videoActivo && (
           <div
@@ -2801,7 +2790,13 @@ export function LyricsView({
           style={{
             position: "absolute",
             inset: 0,
-            background: videoActivo ? "rgba(5,5,10,.58)" : "rgba(5,5,10,.76)",
+            // Cine ya aplica su grade/viñeta encima del clip: el velo general
+            // se rebaja para que el vídeo se vea.
+            background: videoActivo
+              ? showCinemaStage
+                ? "rgba(5,5,10,.34)"
+                : "rgba(5,5,10,.58)"
+              : "rgba(5,5,10,.76)",
           }}
         />
       </div>
@@ -3317,7 +3312,7 @@ export function LyricsView({
       >
         {showCinemaStage ? (
           <MemoCinemaLyricsStage
-            background={videoElement}
+            hasVideo={videoActivo}
             lyrics={lyrics}
             currentLine={currentLine}
             wordIdx={wordIdx}

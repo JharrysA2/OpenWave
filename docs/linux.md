@@ -531,33 +531,26 @@ compositor) y el hover tampoco pinta. No hay crash ni error en los logs.
    aplicar `app-hidden`/`app-sleep` si la ventana Tauri sigue visible, pero
    WebKit puede seguir con la página oculta y no producir frames.
 
-**Fix (2026-12-14)**: el player bar usa una **instantánea móvil**:
+**Fix (2026-12-14)**: se revierte la instantánea móvil pre-difuminada del
+player bar (se probó en 1.3.2-28 y la textura podía desincronizarse o
+recargarse durante el scroll): el player bar vuelve a su cristal normal con
+`backdrop-filter: blur(10px)` en una capa de fondo separada de los controles.
 
-- El comando `capturar_fondo_cristal` toma un snapshot visible con
-  `webkit_web_view_get_snapshot`, recorta la zona por encima de la barra,
-  reduce la imagen a ~420 px, la desenfoca con un par de pasadas de caja y la
-  devuelve como JPEG en data URL. Se ejecuta una sola vez al arrancar, al
-  parar el scroll (con margen mínimo entre capturas) y al cambiar de vista.
-- `useGlassSnapshot` aplica esa textura al player bar y mueve únicamente
-  `background-position` con el scroll. No hay blur vivo, ni capturas, ni
-  difuminados por frame. Si todavía no hay instantánea (o sobre el vídeo de
-  Letras), se conserva el `backdrop-filter` actual como respaldo.
-- Se retira la transición global de `--neon` en `:root`: recalcula el estilo
-  de todo el árbol durante la transición de color entre canciones.
-- Se dejan de apagar `UseDamagingInformationForCompositing` y
-  `PropagateDamagingInformation`: la composición por daños vuelve a estar
-  activa y el coste vuelve a ser el mínimo de WebKit.
-- Se conserva `reactivar_webview` como recuperación excepcional cuando la
-  ventana Tauri está visible y el documento sigue en `hidden` (unmap/map del
-  WebView una vez, sin temporizadores permanentes).
+Lo que se mantiene para que el pintado sea estable sin renunciar al consumo:
+
+- La composición por daños de WebKit queda en sus valores normales: no se
+  apaga globalmente `UseDamagingInformationForCompositing` ni
+  `PropagateDamagingInformation`.
+- Se retira la transición global de `--neon` en `:root`: animar una custom
+  property heredada recalculaba el estilo de todo el árbol y repintaba todos
+  los controles que usan el acento en cada cambio de canción.
 - Se conserva el remontaje por `key` de las bandas de Inicio (sección C).
-
-El coste de la instantánea es acotado: unas pocas decenas de milisegundos de
-captura/difuminado cuando la interfaz está quieta, nunca por frame. El
-`background-position` que la mueve durante el scroll es trabajo de
-compositor. El fondo de la textura sale del contenido situado por encima de
-la barra (para no incluir los propios controles en la captura); al estar muy
-difuminado y con velo oscuro se percibe como el mismo cristal.
+- Se conserva `reactivar_webview`, que `useVisibility` invoca una vez (con
+  espera mínima de 1,5 s) si la ventana Tauri está visible y el documento
+  sigue en `hidden`; fuera de ese caso no hay IPC ni temporizadores extra.
+- Los controles del player bar siguen fuera de la capa con blur, sin
+  transiciones ni `transform` en hover, para evitar los parches rectangulares
+  de WebKitGTK 2.54.
 
 ### Variables aplicadas por `main.rs`
 

@@ -463,11 +463,6 @@ export default function HomeView({
 }) {
   const { feed, settled } = useHomeFeed();
 
-  // Avisa al cristal del player de que el feed ya sustituyó a los esqueletos.
-  React.useEffect(() => {
-    if (settled) window.dispatchEvent(new Event("ow:contenido-listo"));
-  }, [settled]);
-
   // Secciones (rejilla apilada): endpoints con fallback a historial
   const recentsItems = (feed.recents || history.slice(0, LIMITS.recents)).slice(0, LIMITS.recents);
   // Fallback de "Para ti": historial que no se ve ya en Recientes.

@@ -274,21 +274,6 @@ function AppInner() {
     [refreshLibrary],
   );
 
-  // El cristal del player refresca su instantánea cuando cambia la vista
-  // (pestaña, detalle, playlist o ajustes) sin esperar a un scroll.
-  useEffect(() => {
-    const id = setTimeout(() => window.dispatchEvent(new Event("ow:vista-cambiada")), 350);
-    return () => clearTimeout(id);
-  }, [
-    tab,
-    selectedPlaylist,
-    albumBrowseId,
-    artistBrowseId,
-    artistSongs,
-    showSettingsPanel,
-    lyricsOpen,
-  ]);
-
   // Dynamic theme: color de portada + CSS vars (--neon, overlay)
   const { neonColor, bgStyle } = useDynamicTheme({
     settings,

@@ -55,12 +55,6 @@ que se repinta con letras/scroll). Por tanto:
     poco más de tinte, se lee igual que a 20px). Con la portada de fondo
     (estática) esos mismos nodos van **sin** blur: el caso de siempre no
     cambia.
-- **Player bar con instantánea móvil**: cuando hay captura disponible, el
-  blur vivo se sustituye por una textura pre-difuminada que se desplaza con
-  `background-position` (coste de compositor, 0 blur por frame). La captura
-  se hace una sola vez con la interfaz quieta (al parar el scroll o cambiar de
-  vista), nunca en cada frame. Solo se usa el cristal real como respaldo antes
-  de la primera captura o sobre el vídeo de Letras.
 - **Prohibido en superficies vivas**: grids, tarjetas, listas, botones con
   hover, contenido con scroll (cada repintado re-ejecuta el blur en la iGPU) y,
   en particular, **en los scrims de los modales** (ver §7).

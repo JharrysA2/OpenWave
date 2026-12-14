@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { renderHook } from "@testing-library/react";
 import {
   overlayOpacityForLuminance,
@@ -144,5 +146,12 @@ describe("useDynamicTheme — color de la app (appColor)", () => {
       }),
     );
     expect(result.current.neonColor).toBe(deriveTheme(DEFAULT_ACCENT).accent);
+  });
+});
+
+describe("tema dinámico — pintado", () => {
+  it("no hay transición global de --neon en :root", () => {
+    const css = readFileSync(join(process.cwd(), "src/dynamic-theme.css"), "utf8");
+    expect(css).not.toMatch(/transition:\s*--neon/);
   });
 });

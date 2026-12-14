@@ -21,6 +21,7 @@ const MusicCover = memo(function MusicCover({
   const [srcIdx, setSrcIdx] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [useProxy, setUseProxy] = useState(false);
 
   const stableKey =
     Array.isArray(thumbnails) && thumbnails.length
@@ -58,7 +59,6 @@ const MusicCover = memo(function MusicCover({
     return `${API}/thumbnail-proxy?url=${encodeURIComponent(base)}`;
   }, [thumbnails, src]);
 
-  const [useProxy, setUseProxy] = useState(false);
   const displaySrc = useProxy ? proxyFallback : activeSrc;
 
   if ((!activeSrc && !proxyFallback) || failed) {

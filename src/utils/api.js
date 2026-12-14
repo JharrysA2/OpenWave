@@ -46,8 +46,15 @@ export class ApiError extends Error {
 
 const apiCache = new Map();
 
+// Respuestas dinámicas que nunca deben servirse desde la caché de 5 min
+// (el estado del vídeo cambia mientras se prepara o al borrar la caché).
+const DYNAMIC_PATHS = ["/video/status/", "/video/progress/"];
+function isDynamicPath(path) {
+  return DYNAMIC_PATHS.some((prefix) => path.startsWith(prefix));
+}
+
 function cacheGet(path, options = {}) {
-  if (options._skipCache) return null;
+  if (options._skipCache || isDynamicPath(path)) return null;
   const entry = apiCache.get(path);
   if (!entry) return null;
   if (Date.now() - entry.timestamp > CACHE_TTL) {
@@ -218,13 +225,13 @@ export const api = {
       //    no debe quedarse pegado en caché hasta que expire el TTL.
       if (data.error) return data;
       const normalized = normalizeThumbsHD(data);
-      cacheSet(path, normalized);
+      if (!isDynamicPath(path)) cacheSet(path, normalized);
       return normalized;
     }
     if (data && Array.isArray(data)) {
       const normalized = normalizeThumbsHD(data);
       // Solo cachear arrays con al menos un elemento
-      if (normalized.length > 0) cacheSet(path, normalized);
+      if (normalized.length > 0 && !isDynamicPath(path)) cacheSet(path, normalized);
       return normalized;
     }
 
@@ -400,8 +407,10 @@ export const api = {
     try {
       await api.del("/history/all");
       invalidatePrefix("/history");
+      return true;
     } catch (err) {
       _handleError(err, toast);
+      return false;
     }
   },
 
@@ -409,8 +418,10 @@ export const api = {
     try {
       await api.del("/downloads/all");
       invalidatePrefix("/downloads");
+      return true;
     } catch (err) {
       _handleError(err, toast);
+      return false;
     }
   },
 

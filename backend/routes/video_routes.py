@@ -34,6 +34,15 @@ router = APIRouter()
 # descargas: spinner infinito si yt-dlp se cuelga).
 _SSE_MAX_SECONDS = 900.0
 
+# GZipMiddleware de Starlette comprime text/event-stream y retiene los frames
+# pequeños (la píldora se quedaba en 0 %). Content-Encoding: identity hace que
+# el middleware deje el stream tal cual.
+_SSE_HEADERS = {
+    "Cache-Control": "no-cache",
+    "Content-Encoding": "identity",
+    "X-Accel-Buffering": "no",
+}
+
 
 def _mime_for(path) -> str:
     if path.suffix == ".webm":
@@ -62,9 +71,15 @@ async def prepare_background_video(
     falso.
     """
     require_valid_video_id(video_id)
-    if calidad_suficiente(video_id, max_alto):
-        # Ya está: se marca «done» para que quien abra el SSE cierre enseguida.
-        video_progress[video_id] = {"status": "done", "progress": 100, "error": None}
+    if await asyncio.to_thread(calidad_suficiente, video_id, max_alto):
+        # Ya está: se marca «done» para que quien abra el SSE cierre enseguida
+        # llevándose el desfase ya medido (si no, se reiniciaría a 0).
+        video_progress[video_id] = {
+            "status": "done",
+            "progress": 100,
+            "error": None,
+            "desfase": desfase_guardado(video_id),
+        }
         return {"ok": True, "already": True}
     # Abrir/cerrar Letras rápido no debe lanzar otra descarga: si ya hay una
     # preparación en marcha, se responde «already» y la pantalla sigue el SSE.
@@ -89,9 +104,13 @@ async def video_progress_route(video_id: str):
     async def event_stream():
         elapsed = 0.0
         while True:
-            progress = video_progress.get(
-                video_id, {"status": "downloading", "progress": 0}
-            )
+            progress = video_progress.get(video_id)
+            if progress is None:
+                # No hay preparación que seguir (rate limit, backend
+                # reiniciado o caché vaciada): cerrar en vez de inventar un
+                # «downloading 0 %» durante 15 minutos.
+                yield 'data: {"status": "error", "progress": 0, "error": "not_started"}\n\n'
+                break
             yield f"data: {json.dumps(progress)}\n\n"
             if progress.get("status") in ("done", "error", "sin_video"):
                 break
@@ -103,7 +122,9 @@ async def video_progress_route(video_id: str):
             await asyncio.sleep(0.5)
             elapsed += 0.5
 
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+    return StreamingResponse(
+        event_stream(), media_type="text/event-stream", headers=_SSE_HEADERS
+    )
 
 
 @router.get("/video/status/{video_id}")
@@ -124,7 +145,7 @@ async def video_status(video_id: str, oficial: int = 1, max_alto: int | None = N
     vídeo por delante del audio cuando el videoclip lleva intro.
     """
     require_valid_video_id(video_id)
-    if calidad_suficiente(video_id, max_alto):
+    if await asyncio.to_thread(calidad_suficiente, video_id, max_alto):
         return {"prepared": True, "desfase": desfase_guardado(video_id)}
     # Una preparación en marcha se informa para que la pantalla se enganche
     # al SSE sin repetir el POST al abrir Letras otra vez.
@@ -198,6 +219,6 @@ async def list_videos():
 @limiter.limit("10/minute")
 async def clear_videos(request: Request):
     """Vaciar la caché de vídeos de fondo (devuelve cuánto se liberó)."""
-    res = delete_all_videos()
+    res = await asyncio.to_thread(delete_all_videos)
     video_progress.clear()
     return {"ok": True, **res}

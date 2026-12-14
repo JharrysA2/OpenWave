@@ -4,7 +4,7 @@ import { COLORS } from "../../utils/theme";
 //  KaraokeWords — Iluminación palabra por palabra mediante color y peso.
 //  NO usa transform: scale() (causa overlap) ni sombras.
 export const KaraokeWords = React.memo(
-  function KaraokeWords({ text, activeWordIdx, accentColor: _accentColor }) {
+  function KaraokeWords({ text, activeWordIdx }) {
     let idx = -1;
     return text.split(/(\s+)/).map((part, pi) => {
       const isSpace = /^\s+$/.test(part);
@@ -31,8 +31,5 @@ export const KaraokeWords = React.memo(
       );
     });
   },
-  (prev, next) =>
-    prev.text === next.text &&
-    prev.activeWordIdx === next.activeWordIdx &&
-    prev.accentColor === next.accentColor,
+  (prev, next) => prev.text === next.text && prev.activeWordIdx === next.activeWordIdx,
 );

@@ -24,6 +24,13 @@ router = APIRouter()
 # spinner infinito en el cliente). 10 min > cualquier descarga real
 # (ffmpeg tiene timeout de 300 s por etapa).
 _SSE_MAX_SECONDS = 600.0
+# Igual que en /video/progress: GZipMiddleware retiene los frames pequeños de
+# un text/event-stream; identity deja pasar el SSE sin comprimir.
+_SSE_HEADERS = {
+    "Cache-Control": "no-cache",
+    "Content-Encoding": "identity",
+    "X-Accel-Buffering": "no",
+}
 
 
 def _row_get(row, key: str, default: str = "") -> str:
@@ -176,7 +183,9 @@ async def download_album_progress(browse_id: str):
             await asyncio.sleep(0.5)
             elapsed += 0.5
 
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+    return StreamingResponse(
+        event_stream(), media_type="text/event-stream", headers=_SSE_HEADERS
+    )
 
 
 @router.get("/download/progress/{video_id}")
@@ -199,7 +208,9 @@ async def download_progress_route(video_id: str):
             await asyncio.sleep(0.5)
             elapsed += 0.5
 
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+    return StreamingResponse(
+        event_stream(), media_type="text/event-stream", headers=_SSE_HEADERS
+    )
 
 
 @router.get("/downloads")

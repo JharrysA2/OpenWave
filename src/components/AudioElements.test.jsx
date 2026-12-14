@@ -18,6 +18,7 @@ function setup({ pauseHistory = false } = {}) {
   const currentlyPlayingSongRef = { current: SONG };
   const setDuration = vi.fn();
   const setIsPlaying = vi.fn();
+  const handleSongEnded = vi.fn();
   const toast = vi.fn();
 
   const utils = render(
@@ -29,14 +30,23 @@ function setup({ pauseHistory = false } = {}) {
       currentlyPlayingSongRef={currentlyPlayingSongRef}
       setDuration={setDuration}
       setIsPlaying={setIsPlaying}
-      handleSongEnded={() => {}}
+      handleSongEnded={handleSongEnded}
       handleAudioError={() => {}}
       pauseHistory={pauseHistory}
       toast={toast}
     />,
   );
 
-  return { utils, audioRef, nextAudioRef, progressRef, loggedSongRef, setDuration, setIsPlaying };
+  return {
+    utils,
+    audioRef,
+    nextAudioRef,
+    progressRef,
+    loggedSongRef,
+    setDuration,
+    setIsPlaying,
+    handleSongEnded,
+  };
 }
 
 function setTime(audio, seconds) {
@@ -94,7 +104,7 @@ describe("AudioElements", () => {
   });
 
   it("sincroniza isPlaying con los eventos reales del audio actual", () => {
-    const { audioRef, nextAudioRef, setIsPlaying } = setup();
+    const { audioRef, nextAudioRef, setIsPlaying, handleSongEnded } = setup();
 
     fireEvent.playing(audioRef.current);
     expect(setIsPlaying).toHaveBeenLastCalledWith(true);
@@ -107,5 +117,12 @@ describe("AudioElements", () => {
     fireEvent.playing(nextAudioRef.current);
     fireEvent.pause(nextAudioRef.current);
     expect(setIsPlaying).not.toHaveBeenCalled();
+
+    // Igual con ended: el audio entrante del crossfade no salta la canción.
+    handleSongEnded.mockClear();
+    fireEvent.ended(nextAudioRef.current);
+    expect(handleSongEnded).not.toHaveBeenCalled();
+    fireEvent.ended(audioRef.current);
+    expect(handleSongEnded).toHaveBeenCalledTimes(1);
   });
 });

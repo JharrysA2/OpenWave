@@ -88,8 +88,12 @@ export function useMediaSession({
 
     return () => {
       // Al cambiar de canción o desmontar: sin metadatos huérfanos.
-      const cur = navigator.mediaSession;
-      if (cur) cur.metadata = null;
+      try {
+        const cur = navigator.mediaSession;
+        if (cur) cur.metadata = null;
+      } catch {
+        /* motor sin metadata */
+      }
     };
   }, [currentSong]);
 
@@ -111,7 +115,10 @@ export function useMediaSession({
 
     const guarded = (fn, ...args) => {
       try {
-        fn(...args);
+        const result = fn(...args);
+        // handleNext/handlePrev son async: un rechazo tampoco debe quedar
+        // como promesa suelta en el handler del SO.
+        if (result && typeof result.then === "function") result.catch(() => {});
       } catch {
         // Acción llegada con la app en un estado transitorio (stream cargando):
         // que el usuario reintente, no que reviente el handler del SO.
@@ -176,10 +183,12 @@ export function useMediaSession({
     if (!audio || typeof audio.addEventListener !== "function") return undefined;
 
     let lastSync = 0;
-    const sync = () => {
+    const sync = (force = false) => {
       const now = Date.now();
-      if (now - lastSync < 1000) return; // timeupdate llega 4×/s: máx. 1/s basta
-      lastSync = now;
+      // timeupdate llega 4×/s: máximo 1/s; los eventos discretos (pause,
+      // seeked, loadedmetadata) siempre se aplican para no dejar la
+      // posición del SO obsoleta al pausar o buscar.
+      if (!force && now - lastSync < 1000) return;
       const l = latest.current;
       const a = l.audioRef && l.audioRef.current;
       const dur =
@@ -189,20 +198,29 @@ export function useMediaSession({
       try {
         ms.setPositionState({
           duration: dur,
-          position: Math.min(audioPosition(l.audioRef), dur),
+          position: Math.max(0, Math.min(audioPosition(l.audioRef), dur)),
           playbackRate: rate,
         });
+        lastSync = now;
       } catch {
         // Estado inconsistente (seek a mitad de carga): el siguiente sincroniza.
       }
     };
+    const onTimeUpdate = () => sync(false);
+    const onDiscrete = () => sync(true);
 
-    const events = ["timeupdate", "play", "pause", "seeked", "loadedmetadata"];
-    for (const ev of events) audio.addEventListener(ev, sync);
-    sync();
+    const eventos = {
+      timeupdate: onTimeUpdate,
+      play: onDiscrete,
+      pause: onDiscrete,
+      seeked: onDiscrete,
+      loadedmetadata: onDiscrete,
+    };
+    for (const [ev, handler] of Object.entries(eventos)) audio.addEventListener(ev, handler);
+    sync(true);
 
     return () => {
-      for (const ev of events) audio.removeEventListener(ev, sync);
+      for (const [ev, handler] of Object.entries(eventos)) audio.removeEventListener(ev, handler);
     };
     // Se reengancha al cambiar de canción/estado por si el `<audio>` se recreó.
   }, [audioRef, currentSong, isPlaying, duration]);

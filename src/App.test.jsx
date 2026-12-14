@@ -32,6 +32,7 @@ const mockSetCrossfadeDuration = vi.fn();
 const mockSetShuffleActive = vi.fn();
 const mockToggleRepeatMode = vi.fn();
 const mockSetDuration = vi.fn();
+const mockSetIsPlaying = vi.fn();
 const mockAddToQueue = vi.fn();
 const mockHandleNext = vi.fn();
 const mockHandlePrev = vi.fn();
@@ -64,6 +65,7 @@ const mockPlayer = {
   currentSong: null,
   queue: [],
   isPlaying: false,
+  setIsPlaying: mockSetIsPlaying,
   streamLoading: false,
   duration: 0,
   setDuration: mockSetDuration,
@@ -81,6 +83,7 @@ const mockPlayer = {
   progressRef: { current: 0 },
   loggedSongRef: { current: null },
   currentlyPlayingSongRef: { current: null },
+  loadingRef: { current: false },
   isSwappedRef: { current: false },
   playSong: mockPlaySong,
   togglePlay: mockTogglePlay,
@@ -120,6 +123,7 @@ vi.mock("./hooks/useLibrary", () => ({
   useLibrary: () => ({
     liked: new Set(),
     setLiked: mockSetLiked,
+    removeLike: mockSetLiked,
     likedMeta: {},
     history: [],
     setHistory: mockSetHistory,

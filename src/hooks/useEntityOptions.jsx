@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect, useRef } from "react";
 import { api } from "../utils/api";
 import { EntityOptionsSheet } from "../components/EntityOptionsSheet";
 
@@ -24,6 +24,20 @@ export function useEntityOptions({
 }) {
   const [entityOptions, setEntityOptions] = useState(null);
   // { type: 'album'|'artist', entity, tracks: array|null, open: bool }
+  const albumEsRef = useRef(new Set());
+
+  // Cerrar cualquier SSE de descarga de álbum al desmontar.
+  useEffect(
+    () => () => {
+      for (const es of albumEsRef.current) {
+        try {
+          es.close();
+        } catch {}
+      }
+      albumEsRef.current.clear();
+    },
+    [],
+  );
 
   const openEntityOptions = useCallback((type, entity, tracks = null) => {
     if (!entity) return;
@@ -89,26 +103,32 @@ export function useEntityOptions({
         const es = new EventSource(
           `${api.base}/download/progress/album/${encodeURIComponent(key)}`,
         );
+        albumEsRef.current.add(es);
+        const cerrar = () => {
+          albumEsRef.current.delete(es);
+          try {
+            es.close();
+          } catch {}
+        };
         es.onmessage = (e) => {
           try {
             const d = JSON.parse(e.data);
             if (d.status === "done") {
-              es.close();
+              cerrar();
               toast?.("Álbum descargado", "success");
               api
                 .fetchDownloads()
                 .then(setDownloads)
                 .catch(() => {});
             } else if (d.status === "error") {
-              es.close();
+              cerrar();
               toast?.("Error al descargar el álbum", "error");
             }
           } catch {}
         };
         es.onerror = () => {
-          try {
-            es.close();
-          } catch {}
+          cerrar();
+          toast?.("Se perdió el progreso de la descarga del álbum", "error");
         };
       } catch {
         toast?.("No se pudo iniciar la descarga", "error");

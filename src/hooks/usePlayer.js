@@ -17,32 +17,34 @@ const SW_VOLUME_KEY = "sw_volume";
  */
 const VOLUME_PERSIST_MS = 300;
 
-/** Cache de localStorage — se lee una vez, se reutiliza en todos los renders */
-let _cachedQueue = null;
+/** Cache de localStorage de volumen (se invalida al escribir) */
 let _cachedVolume = null;
 
 function loadPersistedQueue() {
-  if (_cachedQueue !== null) return _cachedQueue;
   try {
     const raw = localStorage.getItem(SW_QUEUE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      _cachedQueue = { queue: parsed.queue || [], queueIndex: parsed.queueIndex ?? -1 };
-      return _cachedQueue;
+      const queue = Array.isArray(parsed?.queue) ? parsed.queue : [];
+      const rawIdx = Number(parsed?.queueIndex);
+      const queueIndex =
+        Number.isInteger(rawIdx) && rawIdx >= -1 && rawIdx < queue.length ? rawIdx : -1;
+      return { queue, queueIndex };
     }
   } catch {}
-  _cachedQueue = { queue: [], queueIndex: -1 };
-  return _cachedQueue;
+  return { queue: [], queueIndex: -1 };
 }
 
 function loadPersistedVolume() {
   if (_cachedVolume !== null) return _cachedVolume;
   try {
-    const v = localStorage.getItem(SW_VOLUME_KEY);
-    _cachedVolume = v ? Number(v) : 0.7;
+    const raw = localStorage.getItem(SW_VOLUME_KEY);
+    const v = raw === null ? NaN : Number(raw);
+    _cachedVolume = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.7;
   } catch {
     _cachedVolume = 0.7;
   }
+  if (_cachedVolume === null || !Number.isFinite(_cachedVolume)) _cachedVolume = 0.7;
   return _cachedVolume;
 }
 
@@ -90,7 +92,6 @@ export function usePlayer(
   initialQuality = "standard",
   initialDownloadQuality = "192",
   queueRecommendations = false,
-  pauseHistory = false,
 ) {
   const [currentSong, setCurrentSong] = useState(null);
   const [queue, setQueue] = useState(() => loadPersistedQueue().queue);
@@ -103,11 +104,16 @@ export function usePlayer(
   const [repeatMode, setRepeatMode] = useState("off"); // "off" | "one" | "all"
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [queueIndex, setQueueIndex] = useState(() => loadPersistedQueue().queueIndex);
+  // Mantener crossfade sincronizado si el ajuste persiste y cambia fuera
+  // del slider de la barra (Ajustes → Reproductor).
+  useEffect(() => {
+    setCrossfadeDuration(initialCrossfade);
+  }, [initialCrossfade]);
   // Sueño profundo de la app (≥15 s con la ventana oculta): fuera del provider
   // (tests) el default del contexto es sleeping:false → sin cambios.
   const { sleeping } = usePerformance();
 
-  // Persistir cola en localStorage
+  // Persistir cola en localStorage (validada al cargar).
   useEffect(() => {
     try {
       localStorage.setItem(SW_QUEUE_KEY, JSON.stringify({ queue, queueIndex }));
@@ -119,7 +125,6 @@ export function usePlayer(
   const progressRef = useRef(0);
   const loggedSongRef = useRef(null);
   const currentlyPlayingSongRef = useRef(null);
-  const isSwappedRef = useRef(false);
   const queueIndexRef = useRef(queueIndex);
   queueIndexRef.current = queueIndex;
   const queueRef = useRef(queue);
@@ -143,8 +148,6 @@ export function usePlayer(
   // Mismo patrón para «Pausar historial»: ref siempre fresca para que el
   // log del crossfade (performCrossfade) no arrastre el valor antiguo ni
   // re-cree el callback al alternar el ajuste.
-  const pauseHistoryRef = useRef(pauseHistory);
-  pauseHistoryRef.current = pauseHistory;
   // Petición de recomendaciones en vuelo: se reutiliza (en vez de duplicar)
   // y permite que handleNext espere el relleno al final de la cola.
   const queueRecsPendingRef = useRef(null); // clave videoId|limit|max en vuelo
@@ -153,16 +156,25 @@ export function usePlayer(
   // Token por playSong: si se elige otra canción mientras la anterior carga,
   // los callbacks del playSong viejo no pueden pisar el src/estado del nuevo.
   const playReqRef = useRef(0);
+  // true mientras playSong está cargando una canción (para que los eventos
+  // del audio anterior no pisen el estado optimista de la nueva).
+  const loadingRef = useRef(false);
+  // id de la canción que realmente está cargada en el <audio> actual.
+  const loadedSongIdRef = useRef(null);
+  // Seek pedido mientras la canción aún carga: se aplica al asignar el src.
+  const pendingSeekRef = useRef(null);
 
   // Pre-cache: stream URLs, lyrics, thumbnails de las siguientes canciones
   const streamCacheRef = useRef({});
   const lyricsCacheRef = useRef({});
   const thumbnailCacheRef = useRef({}); // thumbnails HD por videoId
   const proxyRetryRef = useRef(false); // true durante la ventana de reintento proxy
+  const proxyRetryTimerRef = useRef(null);
   const crossfadeActiveRef = useRef(false); // true durante crossfade activo
   const crossfadeIdRef = useRef(0); // cada crossfade tiene un ID único (para invalidar)
   const crossfadePendingRef = useRef(false); // true mientras playSong está ejecutándose (B3)
-  const crossfadeStartedAtRef = useRef(0); // timestamp cuando el crossfade empezó (para debug)
+  const crossfadeCooldownRef = useRef(0); // evita reintentos cada 300ms tras un fallo
+  const seekCleanupRef = useRef(null);
   const preloadedImgsRef = useRef([]); // acumula img elements del pre-cache para limpieza (P5)
   const volumeRef = useRef(volume); // volumen actual para el fade loop (evita stale closures)
   const volumePersistRef = useRef({ last: 0, timer: null }); // throttle de escritura en localStorage
@@ -224,11 +236,16 @@ export function usePlayer(
   // Devuelve true si el archivo local está listo; false si conviene caer al
   // stream normal para no dejar la reproducción muda.
   const ensureDownloaded = useCallback(
-    async (song) => {
-      if (await localExists(song.videoId)) return true;
+    async (song, vigente = null) => {
+      const cancelado = () =>
+        (typeof vigente === "function" && !vigente()) || fetchSongIdRef.current !== song.videoId;
+      if (cancelado()) return false;
+      if (await localExists(song.videoId)) return !cancelado();
+      if (cancelado()) return false;
 
       let asked = downloadAskedRef.current.has(song.videoId);
       if (!asked) asked = await requestDownload(song);
+      if (cancelado()) return false;
 
       // Espera máxima: si nosotros lanzamos la descarga, bastante para que
       // baje + transcodifique; si el POST falló, solo un suspenso por si otra
@@ -236,9 +253,11 @@ export function usePlayer(
       const deadline = Date.now() + (asked ? 45_000 : 6_000);
       while (Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 700));
-        if (fetchSongIdRef.current !== song.videoId) return false; // otra canción mandó
-        if (await localExists(song.videoId)) return true;
+        if (cancelado()) return false; // pausa, otra canción o desmontaje
+        if (await localExists(song.videoId)) return !cancelado();
       }
+      // La descarga no llegó a tiempo: permitir reintentar en la próxima vez.
+      if (asked) downloadAskedRef.current.delete(song.videoId);
       return false;
     },
     [localExists, requestDownload],
@@ -264,7 +283,11 @@ export function usePlayer(
     // Verificar cache primero
     const cached = thumbnailCacheRef.current[song.videoId];
     if (cached) {
-      return { ...song, thumbnails: cached, thumbnail: cached[cached.length - 1].url };
+      return withLocalCover({
+        ...song,
+        thumbnails: cached,
+        thumbnail: cached[cached.length - 1].url,
+      });
     }
 
     // Siempre generar desde src URL o videoId — lógica compartida en utils/thumbnails
@@ -348,7 +371,7 @@ export function usePlayer(
       //    el feedback "complete" pendiente de esa canción.
       const failSafely = (audio) => {
         crossfadeActiveRef.current = false;
-        crossfadeStartedAtRef.current = 0;
+        crossfadeCooldownRef.current = Date.now() + 3000;
         if (!audio?.ended) return;
         const finishedSong = currentlyPlayingSongRef.current;
         if (finishedSong?.videoId) {
@@ -375,10 +398,6 @@ export function usePlayer(
         return;
       }
 
-      // Marcar el inicio del crossfade para que el progress-monitoring
-      //    sepa que el crossfade está en ejecución (útil para tests)
-      crossfadeStartedAtRef.current = Date.now();
-
       // Normalizar nextSong para tener thumbnails HD
       const normalizedNext = normalizeThumbnails(nextSong);
 
@@ -389,6 +408,10 @@ export function usePlayer(
       try {
         await nextAudio.play();
       } catch (e) {
+        nextAudio.src = "";
+        // Si el fallo es porque el usuario pausó/saltó (cancelCrossfade
+        // cambió el id), no avanzar ni tocar la canción actual.
+        if (cfId !== crossfadeIdRef.current) return;
         console.warn("[Crossfade] nextAudio.play() failed:", e?.message);
         failSafely(currentAudio);
         return;
@@ -447,6 +470,9 @@ export function usePlayer(
       // ahora apunte al elemento que reproduce la NUEVA canción
       audioRef.current = nextAudio;
       nextAudioRef.current = currentAudio;
+      loadedSongIdRef.current = normalizedNext.videoId;
+      fetchSongIdRef.current = normalizedNext.videoId;
+      loadingRef.current = false;
 
       // Actualizar estado: currentSong, queueIndex, duration
       setCurrentSong(normalizedNext);
@@ -458,25 +484,29 @@ export function usePlayer(
       //    que la barra no salte a la escala de la siguiente canción, así que
       //    este swap es el punto donde la UI adopta la nueva duración.
       const nextDuration = nextSong.duration > 0 ? nextSong.duration : nextAudio?.duration || 0;
-      if (nextDuration > 0) {
-        setDuration(nextDuration);
-      }
+      setDuration(nextDuration || 0);
       // Sincronizar progressRef con el currentTime REAL del nuevo audio.
       //    nextAudio ha estado reproduciéndose DURANTE el crossfade (~5s).
       //    Usar su currentTime actual evita que la barra muestre un valor
       //    stale del audio anterior (~180s) durante los ~250ms hasta el
       //    próximo onTimeUpdate.
-      if (nextAudio && typeof nextAudio.currentTime === "number" && nextAudio.currentTime > 0) {
-        progressRef.current = nextAudio.currentTime;
-      }
+      progressRef.current =
+        nextAudio && Number.isFinite(nextAudio.currentTime) ? nextAudio.currentTime : 0;
       setIsPlaying(true);
 
-      if (currentIdx >= 0 && currentIdx < currentQ.length - 1) {
-        setQueueIndex((prev) => prev + 1);
+      // Índice de la nueva canción: si la cola se editó durante el fade se
+      // busca por id en la cola viva; si no, ocupa el hueco siguiente (con
+      // shuffle se intercambió justo ahí antes de empezar el fade).
+      let nextQueueIndex = currentIdx >= 0 ? currentIdx + 1 : -1;
+      if (queueRef.current !== currentQ) {
+        const liveNextIdx = queueRef.current.findIndex(
+          (s) => s?.videoId === normalizedNext.videoId,
+        );
+        if (liveNextIdx >= 0) nextQueueIndex = liveNextIdx;
       }
+      if (nextQueueIndex >= 0) setQueueIndex(nextQueueIndex);
 
       crossfadeActiveRef.current = false;
-      crossfadeStartedAtRef.current = 0;
 
       // Enviar feedback de completado para la canción anterior.
       // CORRECCIÓN B2: usar currentlyPlayingSongRef (la canción REAL que sonaba)
@@ -497,16 +527,9 @@ export function usePlayer(
           .catch(() => {});
       }
 
-      // Log 30s si aplica (respetando «Pausar historial de escuchas»)
-      if (normalizedNext?.videoId) {
-        setTimeout(() => {
-          const s30 = currentlyPlayingSongRef.current;
-          if (!pauseHistoryRef.current && s30 && loggedSongRef.current !== s30.videoId) {
-            loggedSongRef.current = s30.videoId;
-            api.logHistory(s30, () => {}).catch(() => {});
-          }
-        }, 30000);
-      }
+      // El log de los 30 s lo lleva AudioElements con timeupdate real del
+      // audio actual; un timeout propio podía registrar la canción nueva
+      // antes de tiempo si el usuario saltaba durante esos 30 s.
     },
     [crossfadeDuration, normalizeThumbnails, localExists],
   );
@@ -604,13 +627,39 @@ export function usePlayer(
     async (song, startFrom = 0, fromQueue = false, initialQueue = null) => {
       if (!song || !song.videoId) return;
 
+      // Misma canción con un instante explícito (fallback del clic en una
+      // línea de letra): seek sin reconstruir la cola ni pedir otro stream.
+      if (currentSong?.videoId === song.videoId && Number(startFrom) > 0) {
+        cancelCrossfade();
+        const audio = audioRef.current;
+        if (audio) {
+          const req = ++playReqRef.current;
+          const destino = Number(startFrom);
+          audio.currentTime = destino;
+          progressRef.current = destino;
+          if (audio.paused && !audio.ended) {
+            audio.play().catch(() => {
+              if (playReqRef.current === req && audioRef.current === audio) {
+                setIsPlaying(false);
+              }
+            });
+          }
+          setIsPlaying(true);
+        }
+        return;
+      }
+
       // Mismo vídeo ya sonando → PAUSA/REANUDA, nunca reiniciar.
       //    Antes el toggle era SOLO sin contexto (!initialQueue): un clic
       //    en la misma canción desde álbum/playlist/favoritos/descargas
-      //    REINICIABA la pista desde 0. Única excepción: startFrom
-      //    explícito (fallback del clic en la letra → seek), que debe
-      //    posicionar el reloj y no toggear.
-      if (currentSong?.videoId === song.videoId && !startFrom) {
+      //    REINICIABA la pista desde 0.
+      //    Solo se alterna si el <audio> actual corresponde de verdad a esta
+      //    canción; si una carga anterior quedó a medias, se reintenta.
+      if (
+        currentSong?.videoId === song.videoId &&
+        !startFrom &&
+        loadedSongIdRef.current === song.videoId
+      ) {
         // Re-anclar la cola al contexto del clic SIN recargar el audio:
         // si la vista pasó su lista («Reproducir todo», clic en la misma
         // pista de un álbum…), la cola pasa a ser esa lista y el índice a
@@ -627,12 +676,7 @@ export function usePlayer(
             queueIsRadioRef.current = false;
             queueRecsIdRef.current = song.videoId;
           }
-          setQueueIndex(
-            Math.max(
-              0,
-              initialQueue.findIndex((s) => s?.videoId === song.videoId),
-            ),
-          );
+          setQueueIndex(initialQueue.findIndex((s) => s?.videoId === song.videoId));
           fetchSongIdRef.current = song.videoId;
           maybeTopUpRecommendations(song);
         }
@@ -645,6 +689,7 @@ export function usePlayer(
             if (playReqRef.current === req && audioRef.current === audio) setIsPlaying(false);
           };
           crossfadePendingRef.current = false;
+          loadingRef.current = false;
           setStreamLoading(false);
           if (audio.ended) {
             // La canción acaba de TERMINAR (onEnded de repeat-one, final
@@ -682,9 +727,25 @@ export function usePlayer(
       // para evitar iniciar un crossfade mientras playSong está en medio de
       // configurar el audio (race window entre cancelCrossfade y setSrc).
       crossfadePendingRef.current = true;
+      loadingRef.current = true;
+      pendingSeekRef.current = null;
+      if (loadedSongIdRef.current === null) loadedSongIdRef.current = "__pending__";
+
+      // La canción anterior deja de sonar YA: mientras se resuelve el stream
+      // de la nueva no debe seguir sonando ni emitir timeupdate/ended.
+      const oldAudio = audioRef.current;
+      if (oldAudio) {
+        try {
+          oldAudio.pause();
+        } catch {}
+      }
 
       // Limpiar flag de retry proxy para cada canción nueva
       proxyRetryRef.current = false;
+      if (proxyRetryTimerRef.current) {
+        clearTimeout(proxyRetryTimerRef.current);
+        proxyRetryTimerRef.current = null;
+      }
 
       // NORMALIZAR THUMBNAILS antes de actualizar UI
       const normalizedSong = normalizeThumbnails(song);
@@ -720,12 +781,7 @@ export function usePlayer(
         } else {
           console.info(`[Queue] Context queue: ${initialQueue.length} tracks`);
           setQueue(initialQueue);
-          setQueueIndex(
-            Math.max(
-              0,
-              initialQueue.findIndex((s) => s?.videoId === song.videoId),
-            ),
-          );
+          setQueueIndex(initialQueue.findIndex((s) => s?.videoId === song.videoId));
           queueContextRef.current = contextIds;
           fetchSongIdRef.current = song.videoId;
           // Contexto nuevo → cola extra completa por debajo (si va activo).
@@ -762,7 +818,7 @@ export function usePlayer(
       // al stream normal para no dejar la reproducción muda.
       let preferLocal = !!song.downloaded;
       if (qualityRef.current === "high" && !preferLocal) {
-        preferLocal = await ensureDownloaded(song);
+        preferLocal = await ensureDownloaded(song, vigente);
         // Si mientras esperábamos entró otra canción, este playSong quedó
         // cancelado: los flags (crossfade/streamLoading) ya los gestiona el
         // playSong nuevo, así que salimos sin tocar nada.
@@ -796,17 +852,14 @@ export function usePlayer(
             if (!d?.url && attempt === 0) throw new Error("No stream URL");
           }
 
-          // Si intento 1 y estamos en modo retry, limpiar flag
-          if (attempt === 1 && proxyRetryRef.current) {
-            proxyRetryRef.current = false;
-          }
-
           // Actualizar duración con la del stream si es más precisa
           if (d?.duration) setDuration(song.duration || d.duration);
 
           if (!vigente()) return;
           const currentAudio = audioRef.current;
           if (!currentAudio) {
+            loadingRef.current = false;
+            setStreamLoading(false);
             crossfadePendingRef.current = false;
             return;
           }
@@ -816,7 +869,10 @@ export function usePlayer(
               ? d.url
               : `${api.base}/stream/play/${song.videoId}?quality=${qualityRef.current}`;
           currentAudio.src = srcUrl;
-          currentAudio.currentTime = startFrom;
+          // Si el usuario movió la barra mientras cargaba, se respeta.
+          const inicio = pendingSeekRef.current ?? startFrom;
+          pendingSeekRef.current = null;
+          currentAudio.currentTime = inicio;
           // volumeRef en vez de `volume`: siempre fresca y además deja
           // playSong fuera del deps → arrastrar el volumen no re-crea esta
           // función ni revienta los memos de MainRouter/LyricLine.
@@ -824,6 +880,13 @@ export function usePlayer(
           await currentAudio.play();
           if (!vigente()) return;
           currentAudio.volume = volumeRef.current;
+          loadedSongIdRef.current = song.videoId;
+          loadingRef.current = false;
+          proxyRetryRef.current = false;
+          if (proxyRetryTimerRef.current) {
+            clearTimeout(proxyRetryTimerRef.current);
+            proxyRetryTimerRef.current = null;
+          }
 
           // Si llegamos aquí, la reproducción fue exitosa
           break;
@@ -832,13 +895,15 @@ export function usePlayer(
           // proxy ni marca en pausa la canción que sí está sonando.
           if (!vigente()) return;
           if (attempt === 0) {
-            // Primer intento falló → reintentar con proxy
+            // Primer intento falló → reintentar con proxy (la supresión de
+            // errores sigue activa también durante el intento proxy).
             console.warn("Direct playback failed, retrying with proxy:", e?.message);
             usedProxy = true;
-            // Activar supresión de errores durante la ventana de retry
             proxyRetryRef.current = true;
-            setTimeout(() => {
-              proxyRetryRef.current = false;
+            if (proxyRetryTimerRef.current) clearTimeout(proxyRetryTimerRef.current);
+            proxyRetryTimerRef.current = setTimeout(() => {
+              if (playReqRef.current === reqId) proxyRetryRef.current = false;
+              proxyRetryTimerRef.current = null;
             }, 2000);
           } else {
             // Segundo intento también falló → aviso al usuario (petición):
@@ -847,18 +912,25 @@ export function usePlayer(
             // tipos). useToast deduplica si handleAudioError emitió ya el
             // mismo mensaje por el evento error del <audio>.
             console.error("Play error (both attempts):", e);
+            loadingRef.current = false;
+            proxyRetryRef.current = false;
+            if (proxyRetryTimerRef.current) {
+              clearTimeout(proxyRetryTimerRef.current);
+              proxyRetryTimerRef.current = null;
+            }
             setIsPlaying(false);
             toast?.("No se pudo reproducir la canción", "error");
           }
-        } finally {
-          if (vigente()) setStreamLoading(false);
         }
       }
 
-      // FIN del playSong — desmarcar pending. crossfadePendingRef se
-      //    usa en performCrossfade para evitar iniciar un crossfade mientras
-      //    playSong está configurando el audio (race window B3).
-      if (vigente()) crossfadePendingRef.current = false;
+      // FIN del playSong — desmarcar pending y apagar el spinner solo cuando
+      // terminó el último intento (no entre directo y proxy).
+      if (vigente()) {
+        loadingRef.current = false;
+        setStreamLoading(false);
+        crossfadePendingRef.current = false;
+      }
     },
     [
       normalizeThumbnails,
@@ -884,10 +956,22 @@ export function usePlayer(
       // playSong terminaría de cargar y sonaría con la UI en pausa.
       playReqRef.current += 1;
       crossfadePendingRef.current = false;
+      loadingRef.current = false;
+      pendingSeekRef.current = null;
       setStreamLoading(false);
       audio.pause();
       setIsPlaying(false);
     } else {
+      // Si la carga de la canción actual se canceló o falló (el <audio> aún
+      // tiene la anterior o un src muerto), reintentar playSong en vez de
+      // reproducir el audio equivocado.
+      if (
+        (loadedSongIdRef.current !== null && loadedSongIdRef.current !== currentSong.videoId) ||
+        audio.error
+      ) {
+        playSong(currentSong, 0, true);
+        return;
+      }
       // Si play() rechaza (src muerto), la UI NO debe quedarse «sonando»:
       // se revierte a pausado. El aviso lo emite handleAudioError en App.
       const req = ++playReqRef.current;
@@ -898,7 +982,7 @@ export function usePlayer(
       });
       setIsPlaying(true);
     }
-  }, [isPlaying, currentSong]);
+  }, [isPlaying, currentSong, playSong]);
 
   // sendFeedback: enviar señal al backend para entrenar recomendaciones
   // Debe estar ANTES de performCrossfade que lo referencia.
@@ -934,8 +1018,10 @@ export function usePlayer(
         return false;
       }
       crossfadeActiveRef.current = true;
-      crossfadeStartedAtRef.current = Date.now();
-      performCrossfade(cfId);
+      Promise.resolve(performCrossfade(cfId)).catch((err) => {
+        console.error("[Crossfade] fallo inesperado:", err);
+        crossfadeActiveRef.current = false;
+      });
       return true;
     },
     [performCrossfade],
@@ -952,7 +1038,6 @@ export function usePlayer(
     if (!crossfadeActiveRef.current) return;
     crossfadeActiveRef.current = false;
     crossfadeIdRef.current += 1; // invalida el cfId → el fade aborta en el próximo frame
-    crossfadeStartedAtRef.current = 0;
     const nextAudio = nextAudioRef.current;
     if (nextAudio) {
       nextAudio.pause();
@@ -968,6 +1053,14 @@ export function usePlayer(
   const handleNext = useCallback(async () => {
     // Cancelar crossfade activo si el usuario salta manualmente
     cancelCrossfade();
+    const reqAlEmpezar = playReqRef.current;
+    const colaAlEmpezar = queueRef.current;
+    // En el final real de la cola el <audio> ya terminó pero su `pause` no
+    // dispara: hay que bajar isPlaying. Un «Siguiente» manual sin cola no
+    // debe pausar la canción que sigue sonando.
+    const pausarSiTermino = () => {
+      if (audioRef.current?.ended) setIsPlaying(false);
+    };
 
     // Detectar skip rápido (< 5s) para entrenar recomendaciones
     // CORRECCIÓN B2: usar currentlyPlayingSongRef para el feedback,
@@ -1016,24 +1109,48 @@ export function usePlayer(
           force: true,
           max: 5,
         });
+        if (playReqRef.current !== reqAlEmpezar) return; // el usuario eligió otra
         if (extra.length > 0) {
-          setQueueIndex((i) => i + 1);
+          let destino = queueIndex + 1;
+          if (queueRef.current !== colaAlEmpezar) {
+            const liveIdx = queueRef.current.findIndex((s) => s?.videoId === extra[0]?.videoId);
+            if (liveIdx < 0) return;
+            destino = liveIdx;
+          }
+          setQueueIndex(destino);
           await playSong(extra[0], 0, true);
+        } else {
+          pausarSiTermino();
         }
       } else if (queueRecsEnabledRef.current) {
         // Ajuste "Recomendar canciones similares" en colecciones: rellenar
         // el final y seguir en vez de parar. Si no queda nada, se para.
         const extra = await appendRecommendations(queue[queueIndex]);
+        if (playReqRef.current !== reqAlEmpezar) return; // el usuario eligió otra
         if (extra.length > 0) {
-          setQueueIndex((i) => i + 1);
+          let destino = queueIndex + 1;
+          if (queueRef.current !== colaAlEmpezar) {
+            const liveIdx = queueRef.current.findIndex((s) => s?.videoId === extra[0]?.videoId);
+            if (liveIdx < 0) return;
+            destino = liveIdx;
+          }
+          setQueueIndex(destino);
           await playSong(extra[0], 0, true);
+        } else {
+          pausarSiTermino();
         }
+      } else {
+        pausarSiTermino();
       }
     } else if (results.length > 0) {
       const idx = results.findIndex((s) => s.videoId === currentSong?.videoId);
       if (idx >= 0 && idx < results.length - 1) {
         await playSong(results[idx + 1], 0, false);
+      } else {
+        pausarSiTermino();
       }
+    } else {
+      pausarSiTermino();
     }
   }, [
     queue,
@@ -1086,9 +1203,19 @@ export function usePlayer(
       const timeLeft = currentTime > 0 && duration > 0 ? duration - currentTime : Infinity;
       const near = timeLeft <= crossfadeDuration + 2;
 
-      if (!crossfadeActiveRef.current && timeLeft <= crossfadeDuration + 0.2 && timeLeft > 0.5) {
-        const cfId = ++crossfadeIdRef.current;
-        spawnCrossfade(cfId);
+      if (
+        !crossfadeActiveRef.current &&
+        Date.now() >= crossfadeCooldownRef.current &&
+        timeLeft <= crossfadeDuration + 0.2 &&
+        timeLeft > 0.5
+      ) {
+        const cq = queueRef.current;
+        const ci = queueIndexRef.current;
+        const haySiguiente = cq.length > 0 && ci >= 0 && ci < cq.length - 1;
+        if (haySiguiente) {
+          const cfId = ++crossfadeIdRef.current;
+          spawnCrossfade(cfId);
+        }
       }
 
       timer = setTimeout(checkProgress, near ? 300 : 2000);
@@ -1108,6 +1235,7 @@ export function usePlayer(
     const audio = audioRef.current;
     if (audio && audio.currentTime > 3) {
       audio.currentTime = 0;
+      progressRef.current = 0;
       return;
     }
     if (queueIndex > 0) {
@@ -1126,31 +1254,45 @@ export function usePlayer(
     cancelCrossfade();
     const audio = audioRef.current;
     if (!audio) return;
+    const pedido = Number(time);
+    if (!Number.isFinite(pedido)) return;
+    const dur = Number(audio.duration);
+    const destino = Math.max(0, Number.isFinite(dur) && dur > 0 ? Math.min(pedido, dur) : pedido);
+    if (loadingRef.current) {
+      // Aún no hay src nuevo: guardar el seek para aplicarlo al cargar.
+      pendingSeekRef.current = destino;
+      progressRef.current = destino;
+      return;
+    }
     const sonaba = !audio.paused && !audio.ended;
-    audio.currentTime = time;
-    progressRef.current = time;
+    audio.currentTime = destino;
+    progressRef.current = destino;
     if (sonaba) {
       // Algunos streams (fallback de yt-dlp sin `Accept-Ranges`) se pausan
       // al pedir un seek: el elemento queda parado aunque el usuario solo
       // quería adelantar. Si el motor dispara `seeked`/`canplay` y sigue en
       // pausa, se reanuda; si el seek fue normal, el elemento sigue sonando
       // y no se toca.
+      seekCleanupRef.current?.();
+      seekCleanupRef.current = null;
       let vigia = 0;
-      const reanudar = () => {
+      const limpiar = () => {
         clearTimeout(vigia);
         audio.removeEventListener("seeked", reanudar);
         audio.removeEventListener("canplay", reanudar);
+        if (seekCleanupRef.current === limpiar) seekCleanupRef.current = null;
+      };
+      const reanudar = () => {
+        limpiar();
         if (audioRef.current !== audio || !audio.paused || audio.ended) return;
         audio.play().catch(() => {});
       };
+      seekCleanupRef.current = limpiar;
       audio.addEventListener("seeked", reanudar, { once: true });
       audio.addEventListener("canplay", reanudar, { once: true });
       // Si el motor no dispara ninguno de los dos (stream roto), no dejar
       // listeners acumulados en un elemento que vive toda la sesión.
-      vigia = setTimeout(() => {
-        audio.removeEventListener("seeked", reanudar);
-        audio.removeEventListener("canplay", reanudar);
-      }, 5000);
+      vigia = setTimeout(limpiar, 5000);
     }
   }, []);
 
@@ -1187,8 +1329,19 @@ export function usePlayer(
     }
   }, []);
 
-  // Al desmontar no queda ningún timer de persistencia colgado.
-  useEffect(() => () => clearTimeout(volumePersistRef.current.timer), []);
+  // Al desmontar no queda ningún timer/listener colgado.
+  useEffect(
+    () => () => {
+      clearTimeout(volumePersistRef.current.timer);
+      if (proxyRetryTimerRef.current) clearTimeout(proxyRetryTimerRef.current);
+      seekCleanupRef.current?.();
+      seekCleanupRef.current = null;
+      loadingRef.current = false;
+      for (const img of preloadedImgsRef.current) img.src = "";
+      preloadedImgsRef.current = [];
+    },
+    [],
+  );
 
   // addToQueue: Añade al FINAL de la cola (previene duplicados)
   const addToQueue = useCallback((song) => {
@@ -1203,25 +1356,27 @@ export function usePlayer(
   //    Si no hay canción actual en la cola, al PRINCIPIO.
   //    Ajusta queueIndex si la canción eliminada estaba antes del índice actual.
   const playNext = useCallback((song) => {
+    if (!song?.videoId) return;
     const idx = queueIndexRef.current;
     const currentQueue = queueRef.current;
     const existingIdx = currentQueue.findIndex((s) => s.videoId === song.videoId);
+    const newQ = currentQueue.filter((s) => s.videoId !== song.videoId);
+    const insertAt = idx >= 0 ? Math.min(idx + 1, newQ.length) : 0;
+    newQ.splice(insertAt, 0, song);
+    queueRef.current = newQ;
+    setQueue(newQ);
 
-    setQueue((q) => {
-      const newQ = q.filter((s) => s.videoId !== song.videoId);
-      const insertAt = idx >= 0 ? Math.min(idx + 1, newQ.length) : 0;
-      newQ.splice(insertAt, 0, song);
-      return newQ;
-    });
-
-    // Si la canción eliminada estaba antes del índice actual, decrementar
     if (existingIdx >= 0 && existingIdx < idx) {
       setQueueIndex((prev) => Math.max(0, prev - 1));
+    } else if (existingIdx >= 0 && existingIdx === idx) {
+      // La canción actual se movió un hueco hacia abajo.
+      setQueueIndex(insertAt);
     }
   }, []);
 
   // removeFromQueue: Eliminar canción en índice dado
   const removeFromQueue = useCallback((index) => {
+    if (index < 0 || index >= queueRef.current.length) return;
     setQueue((q) => q.filter((_, i) => i !== index));
     setQueueIndex((prev) => {
       if (prev === -1) return -1;
@@ -1233,7 +1388,7 @@ export function usePlayer(
 
   // moveUp: Mover canción hacia arriba en la cola
   const moveUp = useCallback((index) => {
-    if (index <= 0) return;
+    if (index <= 0 || index >= queueRef.current.length) return;
     setQueue((q) => {
       const newQ = [...q];
       [newQ[index - 1], newQ[index]] = [newQ[index], newQ[index - 1]];
@@ -1248,8 +1403,9 @@ export function usePlayer(
 
   // moveDown: Mover canción hacia abajo en la cola
   const moveDown = useCallback((index) => {
+    if (index < 0 || index >= queueRef.current.length - 1) return;
     setQueue((q) => {
-      if (index >= q.length - 1) return q;
+      if (index < 0 || index >= q.length - 1) return q;
       const newQ = [...q];
       [newQ[index], newQ[index + 1]] = [newQ[index + 1], newQ[index]];
       return newQ;
@@ -1264,6 +1420,8 @@ export function usePlayer(
   // moveInQueue: Mover canción de fromIndex a toIndex (drag & drop)
   const moveInQueue = useCallback((fromIndex, toIndex) => {
     if (fromIndex === toIndex) return;
+    const len = queueRef.current.length;
+    if (fromIndex < 0 || fromIndex >= len || toIndex < 0 || toIndex >= len) return;
     setQueue((q) => {
       const newQ = [...q];
       const [removed] = newQ.splice(fromIndex, 1);
@@ -1340,6 +1498,7 @@ export function usePlayer(
     if (preCacheTimeoutRef.current) {
       clearTimeout(preCacheTimeoutRef.current);
     }
+    if (sleeping) return undefined;
 
     let nextSong = null;
     if (queueIndex >= 0 && queueIndex < queue.length - 1) {
@@ -1350,10 +1509,12 @@ export function usePlayer(
 
     if (!nextSong || !nextSong.videoId) return;
 
+    let cancelled = false;
+    let idleId = null;
     preCacheTimeoutRef.current = setTimeout(() => {
       preCacheTimeoutRef.current = null;
       const doPreCache = () => {
-        if (!nextSong?.videoId) return;
+        if (cancelled || !nextSong?.videoId) return;
 
         const quality = qualityRef.current;
         const streamKey = `${nextSong.videoId}|${quality}`;
@@ -1363,14 +1524,16 @@ export function usePlayer(
           // sesión: /download tiene rate limit 5/min).
           if (!nextSong.downloaded && !downloadAskedRef.current.has(nextSong.videoId)) {
             localExists(nextSong.videoId).then((ok) => {
-              if (!ok && fetchSongIdRef.current !== nextSong.videoId) requestDownload(nextSong);
+              if (!cancelled && !ok && fetchSongIdRef.current !== nextSong.videoId) {
+                requestDownload(nextSong);
+              }
             });
           }
         } else if (!streamCacheRef.current[streamKey] && !nextSong.downloaded) {
           api
             .get(`/stream-url/${nextSong.videoId}?quality=${quality}`)
             .then((d) => {
-              if (d?.url) streamCacheRef.current[streamKey] = d;
+              if (!cancelled && d?.url) streamCacheRef.current[streamKey] = d;
             })
             .catch(() => {});
         }
@@ -1384,7 +1547,7 @@ export function usePlayer(
               `/lyrics/${nextSong.videoId}?title=${encodeURIComponent(nextSong.title || "")}&artist=${encodeURIComponent(nextSong.artist || "")}`,
             )
             .then((data) => {
-              if (data?.lyrics) lyricsCacheRef.current[nextSong.videoId] = data;
+              if (!cancelled && data?.lyrics) lyricsCacheRef.current[nextSong.videoId] = data;
             })
             .catch(() => {});
         }
@@ -1414,19 +1577,31 @@ export function usePlayer(
       };
 
       if (typeof requestIdleCallback === "function") {
-        requestIdleCallback(doPreCache, { timeout: 1000 });
+        idleId = requestIdleCallback(doPreCache, { timeout: 1000 });
       } else {
         doPreCache();
       }
     }, 500);
 
     return () => {
+      cancelled = true;
+      if (idleId !== null && typeof cancelIdleCallback === "function") {
+        cancelIdleCallback(idleId);
+      }
       if (preCacheTimeoutRef.current) {
         clearTimeout(preCacheTimeoutRef.current);
         preCacheTimeoutRef.current = null;
       }
     };
-  }, [queue, queueIndex, normalizeThumbnails, initialQuality, localExists, requestDownload]);
+  }, [
+    queue,
+    queueIndex,
+    normalizeThumbnails,
+    initialQuality,
+    localExists,
+    requestDownload,
+    sleeping,
+  ]);
 
   // Sueño profundo (app-sleep): liberar portadas precargadas
   //    A los 15 s con la ventana oculta, PerformanceContext pone sleeping=true:
@@ -1477,7 +1652,7 @@ export function usePlayer(
     progressRef,
     loggedSongRef,
     currentlyPlayingSongRef,
-    isSwappedRef,
+    loadingRef,
     streamCacheRef,
     lyricsCacheRef,
     proxyRetryRef,

@@ -85,21 +85,28 @@ export function PerformanceProvider({ children }) {
     return () => clearTimeout(timer);
   }, [visible, pauseHidden]);
 
+  // Si la ventana vuelve a ser visible, el sueño profundo se limpia en el
+  // mismo render que las clases del root (sin esperar otro efecto): evita
+  // que un componente se remonte con `sleeping` aún true.
+  const activeSleeping = sleeping && !visible && pauseHidden;
+
   const flags = useMemo(() => {
     if (mode === "auto") {
       return isSoftwareRenderer()
         ? { blurOn: false, animOn: false, shadowOn: false, solidOn: true }
         : { blurOn: true, animOn: true, shadowOn: true, solidOn: false };
     }
-    if (mode === "performance")
+    if (mode === "performance") {
       return { blurOn: false, animOn: false, shadowOn: false, solidOn: true };
-    if (mode === "custom")
+    }
+    if (mode === "custom") {
       return {
         blurOn: customBlur,
         animOn: customAnim,
         shadowOn: customShadow,
         solidOn: customSolid,
       };
+    }
     // balanced: todo activo
     return { blurOn: true, animOn: true, shadowOn: true, solidOn: false };
   }, [mode, customBlur, customAnim, customShadow, customSolid]);
@@ -114,7 +121,7 @@ export function PerformanceProvider({ children }) {
     root.classList.toggle("app-hidden", !visible && pauseHidden);
     // Sueño profundo a los 15 s de oculta: animaciones apagadas y
     // recursos pesados liberados (LyricsView descarga su fondo).
-    root.classList.toggle("app-sleep", sleeping && pauseHidden);
+    root.classList.toggle("app-sleep", activeSleeping);
     return () => {
       root.classList.remove(
         "perf-blur-off",
@@ -125,9 +132,12 @@ export function PerformanceProvider({ children }) {
         "app-sleep",
       );
     };
-  }, [flags, visible, sleeping, blurStyle, pauseHidden]);
+  }, [flags, visible, sleeping, activeSleeping, blurStyle, pauseHidden]);
 
-  const value = useMemo(() => ({ ...flags, visible, sleeping }), [flags, visible, sleeping]);
+  const value = useMemo(
+    () => ({ ...flags, visible, sleeping: activeSleeping }),
+    [flags, visible, activeSleeping],
+  );
 
   return <PerformanceContext.Provider value={value}>{children}</PerformanceContext.Provider>;
 }

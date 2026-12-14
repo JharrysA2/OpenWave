@@ -482,8 +482,8 @@ export function CinemaLyricsStage({
       )}
       {active >= 0 && rows.length > 0 && (
         <div ref={measureRef} className="cinema-measure" aria-hidden="true">
-          {rows.map((row) => (
-            <span className="cinema-measure-row" key={row}>
+          {rows.map((row, rowIndex) => (
+            <span className="cinema-measure-row" key={rowIndex}>
               {row}
             </span>
           ))}

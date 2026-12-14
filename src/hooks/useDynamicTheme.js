@@ -133,15 +133,19 @@ export function useDynamicTheme({ settings, currentSong }) {
   // Extraer colores de la portada vía canvas (nuevo algoritmo OKLCH)
 
   useEffect(() => {
+    const fetchId = ++colorFetchIdRef.current;
     if (!currentSong?.videoId || !settings.dynamicTheme) {
       setExtractedTheme(null);
-      return;
+      return undefined;
     }
 
-    const fetchId = ++colorFetchIdRef.current;
     // NO reseteamos extractedTheme — el color anterior persiste hasta
     //    que el canvas devuelva el nuevo.
     const thumbUrl = currentSong.thumbnail;
+    if (!thumbUrl) {
+      setExtractedTheme(null);
+      return undefined;
+    }
 
     // Result flag: evita que una respuesta tardía pise la ganadora
     let gotTheme = false;
@@ -189,12 +193,14 @@ export function useDynamicTheme({ settings, currentSong }) {
         };
 
         i.onerror = () => {
+          if (fetchId !== colorFetchIdRef.current) return;
           // Si falla la carga directa (CORS), reintentar con proxy
           if (!isRetry && url !== proxyUrl) {
             console.info("[DynamicTheme] Direct load failed, retrying via proxy…");
             tryLoad(proxyUrl, true);
           } else {
             console.warn("[DynamicTheme] Canvas image load failed for:", url.slice(0, 80));
+            if (fetchId === colorFetchIdRef.current) setExtractedTheme(null);
           }
         };
 
@@ -203,6 +209,10 @@ export function useDynamicTheme({ settings, currentSong }) {
 
       tryLoad(thumbUrl, false);
     }
+    // Al cambiar de canción/desmontar, invalida cualquier imagen en vuelo.
+    return () => {
+      if (colorFetchIdRef.current === fetchId) colorFetchIdRef.current += 1;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentSong?.videoId, settings.dynamicTheme]);
 

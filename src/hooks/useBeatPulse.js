@@ -32,6 +32,11 @@ let ultimoResume = 0;
 
 function obtenerContexto() {
   if (typeof window === "undefined") return null;
+  if (audioContext && audioContext.state === "closed") {
+    audioContext = null;
+    analyser = null;
+    silencio = null;
+  }
   if (audioContext) return audioContext;
   const Ctor = window.AudioContext || window.webkitAudioContext;
   if (!Ctor) return null;
@@ -82,6 +87,7 @@ export function useBeatPulse({ audioRef, enabled = false, videoId = "", download
     }
     const ctx = obtenerContexto();
     if (!ctx) return undefined;
+    setBeat({ pulse: 0, strength: 0 });
     reanudar(ctx);
 
     const copia = document.createElement("audio");
@@ -128,6 +134,7 @@ export function useBeatPulse({ audioRef, enabled = false, videoId = "", download
     const cargarFuente = () => {
       if (intento >= fuentes.length) {
         fallo = true;
+        window.clearInterval(timer);
         return;
       }
       copia.src = fuentes[intento];
@@ -137,23 +144,34 @@ export function useBeatPulse({ audioRef, enabled = false, videoId = "", download
     const sincronizar = () => {
       if (fallo) return;
       const main = refAudio.current?.current;
-      if (!main) return;
-      if (!Number.isFinite(main.currentTime)) return;
+      if (!main) return false;
+      if (!Number.isFinite(main.currentTime)) return false;
       if (Math.abs(copia.currentTime - main.currentTime) > 0.2) {
         copia.currentTime = main.currentTime;
       }
       if (main.playbackRate !== copia.playbackRate) copia.playbackRate = main.playbackRate;
-      if (main.paused || main.ended) {
+      if (
+        main.paused ||
+        main.ended ||
+        main.seeking === true ||
+        (typeof main.readyState === "number" && main.readyState < 2)
+      ) {
         if (!copia.paused) copia.pause();
-      } else if (copia.paused) {
+        return false;
+      }
+      if (copia.paused) {
         copia.play().catch(() => {});
       }
+      return true;
     };
 
     const tick = () => {
       if (fallo) return;
       reanudar(ctx);
-      sincronizar();
+      const sonando = sincronizar();
+      // Con el audio principal en pausa no se analiza energía vieja ni se
+      // intenta reanudar la copia 33 veces por segundo.
+      if (!sonando) return;
       if (ctx.state !== "running" || !analyser) return;
 
       analyser.getByteFrequencyData(datos);
@@ -178,6 +196,7 @@ export function useBeatPulse({ audioRef, enabled = false, videoId = "", download
           return;
         }
         fallo = true;
+        window.clearInterval(timer);
         return;
       }
       sincronizar();

@@ -1036,6 +1036,88 @@ describe("usePlayer", () => {
     fetchSpy.mockRestore();
   });
 
+  it("pausa el audio anterior mientras carga la canción nueva", async () => {
+    let resolveNueva;
+    const nuevaStream = new Promise((r) => {
+      resolveNueva = r;
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((url) => {
+      const u = String(url);
+      if (u.includes("/stream-url/nueva-slow")) {
+        return nuevaStream.then(() =>
+          jsonResponse({
+            url: "https://stream.example.com/nueva-slow.mp4",
+            headers: {},
+            duration: 200,
+          }),
+        );
+      }
+      if (u.includes("/stream-url/vieja")) {
+        return jsonResponse({
+          url: "https://stream.example.com/vieja.mp4",
+          headers: {},
+          duration: 200,
+        });
+      }
+      if (u.includes("/queue/")) return jsonResponse({ tracks: [] });
+      return jsonResponse({});
+    });
+    const { result } = renderHook(() => usePlayer());
+    const audio = createMockAudio(200);
+    result.current.audioRef.current = audio;
+
+    await act(async () => {
+      await result.current.playSong({ videoId: "vieja", title: "Vieja" });
+    });
+    const pausas = audio.pause.mock.calls.length;
+
+    let pending;
+    act(() => {
+      pending = result.current.playSong({ videoId: "nueva-slow", title: "Nueva" });
+    });
+    // La anterior deja de sonar de inmediato, antes de resolver el stream.
+    expect(audio.pause.mock.calls.length).toBe(pausas + 1);
+    expect(result.current.currentSong?.videoId).toBe("nueva-slow");
+    expect(result.current.streamLoading).toBe(true);
+
+    await act(async () => {
+      resolveNueva();
+      await pending;
+    });
+    expect(audio.src).toContain("nueva-slow");
+    expect(result.current.isPlaying).toBe(true);
+    expect(result.current.streamLoading).toBe(false);
+    fetchSpy.mockRestore();
+  });
+
+  it("handleNext al final de la cola deja de reproducir (no queda en pausa falsa)", async () => {
+    mockStreamFetch();
+    const { result } = renderHook(() => usePlayer());
+    const song = { videoId: "ultima", title: "Última" };
+    result.current.audioRef.current = createMockAudio(200);
+
+    await act(async () => {
+      await result.current.playSong(song, 0, false, [song]);
+    });
+    expect(result.current.isPlaying).toBe(true);
+
+    // Siguiente manual en la última: la canción sigue sonando, no se pausa.
+    await act(async () => {
+      await result.current.handleNext();
+    });
+    expect(result.current.isPlaying).toBe(true);
+
+    // Fin natural: ya no suena nada y el botón debe volver a play.
+    Object.defineProperty(result.current.audioRef.current, "ended", {
+      value: true,
+      configurable: true,
+    });
+    await act(async () => {
+      await result.current.handleNext();
+    });
+    expect(result.current.isPlaying).toBe(false);
+  });
+
   it("pausar mientras carga cancela el playSong pendiente", async () => {
     let resolveSlow;
     const slowStream = new Promise((r) => {

@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { api } from "../utils/api";
 import { DEFAULT_ERROR_CODE } from "../utils/errorCodes";
 
@@ -22,25 +22,43 @@ export function useSearch(initialTab = "music") {
 
   const searchInputRef = useRef(null);
   const searchTimeoutRef = useRef(null);
+  // Cada búsqueda tiene token: una respuesta lenta de una consulta anterior
+  // (o de antes de vaciar el campo) no puede pisar los resultados actuales.
+  const searchReqRef = useRef(0);
+  const videoReqRef = useRef(0);
+
+  // Al desmontar: sin timers colgados ni setState de búsquedas en vuelo.
+  useEffect(
+    () => () => {
+      if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+      searchReqRef.current += 1;
+      videoReqRef.current += 1;
+    },
+    [],
+  );
 
   // Búsqueda de canciones
 
   const doSearch = useCallback(async (q) => {
+    const req = ++searchReqRef.current;
     if (!q.trim()) {
       setResults([]);
       setSearchArtists([]);
       setSearchAlbums([]);
       setSearchError(null);
+      setSearchLoading(false);
       return;
     }
     setSearchLoading(true);
     setSearchError(null);
     try {
       const d = await api.get(`/search?q=${encodeURIComponent(q)}&limit=25`);
+      if (req !== searchReqRef.current) return;
       setResults(d.results || []);
       setSearchArtists(d.artists || []);
       setSearchAlbums(d.albums || []);
     } catch (e) {
+      if (req !== searchReqRef.current) return;
       // Sin datos fiables: se limpian para que el estado de error no conviva
       // con resultados de una búsqueda anterior.
       setResults([]);
@@ -51,16 +69,19 @@ export function useSearch(initialTab = "music") {
         code: e?.code || DEFAULT_ERROR_CODE,
       });
     } finally {
-      setSearchLoading(false);
+      if (req === searchReqRef.current) setSearchLoading(false);
     }
   }, []);
 
   // Búsqueda de videos
 
   const doSearchVideos = useCallback(async (q) => {
+    const req = ++videoReqRef.current;
     if (!q.trim()) {
       setVideoResults([]);
+      setVideoError(null);
       setVideoErrorCode(null);
+      setVideoLoading(false);
       return;
     }
     setVideoLoading(true);
@@ -68,6 +89,7 @@ export function useSearch(initialTab = "music") {
     setVideoErrorCode(null);
     try {
       const d = await api.get(`/search/videos?q=${encodeURIComponent(q)}&limit=20`);
+      if (req !== videoReqRef.current) return;
       if (d.error) {
         // El backend devuelve 200 con { results: [], error } cuando el
         // proveedor de música falla: el mensaje llega sin `code`, se deriva.
@@ -76,28 +98,36 @@ export function useSearch(initialTab = "music") {
         setVideoResults([]);
       } else setVideoResults(d.results || []);
     } catch (e) {
-      setVideoError(e.message);
-      setVideoErrorCode(e.code || DEFAULT_ERROR_CODE);
+      if (req !== videoReqRef.current) return;
+      setVideoError(e?.message || "Error de búsqueda de videos");
+      setVideoErrorCode(e?.code || DEFAULT_ERROR_CODE);
       setVideoResults([]);
+    } finally {
+      if (req === videoReqRef.current) setVideoLoading(false);
     }
-    setVideoLoading(false);
   }, []);
 
-  // Manejador de búsqueda inmediata (sin debounce)
-  //    La búsqueda se ejecuta SOLO cuando el usuario presiona Enter o clickea
-  //    el ícono de búsqueda (no en cada tecleo).
-  // Rule: async-parallel — Promise.all para operaciones independientes
+  // Manejador del input con debounce de 300 ms (lanza canciones y videos en
+  // paralelo). El botón/Enter de SearchView también llama a este handler.
+  // Rule: async-parallel — Promise.allSettled para operaciones independientes
 
   const handleSearchChange = useCallback(
     (value) => {
       setQuery(value);
       if (!value.trim()) {
+        // Invalida también lo que esté en vuelo: no puede repoblar la vista
+        // después de vaciar el buscador.
+        searchReqRef.current += 1;
+        videoReqRef.current += 1;
         setResults([]);
         setSearchArtists([]);
         setSearchAlbums([]);
         setVideoResults([]);
         setSearchError(null);
+        setVideoError(null);
         setVideoErrorCode(null);
+        setSearchLoading(false);
+        setVideoLoading(false);
         if (searchTimeoutRef.current) {
           clearTimeout(searchTimeoutRef.current);
           searchTimeoutRef.current = null;
@@ -107,13 +137,9 @@ export function useSearch(initialTab = "music") {
       if (searchTimeoutRef.current) {
         clearTimeout(searchTimeoutRef.current);
       }
-      searchTimeoutRef.current = setTimeout(async () => {
+      searchTimeoutRef.current = setTimeout(() => {
         searchTimeoutRef.current = null;
-        try {
-          await Promise.all([doSearch(value), doSearchVideos(value)]).catch(() => {});
-        } catch (e) {
-          // Silently fail
-        }
+        void Promise.allSettled([doSearch(value), doSearchVideos(value)]);
       }, 300);
     },
     [doSearch, doSearchVideos],

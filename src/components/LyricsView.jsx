@@ -811,20 +811,28 @@ function SourceModal({ accentColor, settings, updateSetting, onClose }) {
 }
 
 //  EditLyricsModal — Modal flotante para editar letras manualmente.
+function textoDesdeLetras(lyrics) {
+  if (!Array.isArray(lyrics)) return "";
+  return lyrics
+    .map((l) => {
+      if (typeof l === "object" && l.time !== undefined) {
+        const m = Math.floor(l.time / 60);
+        const s = (l.time % 60).toFixed(2).padStart(5, "0");
+        return `[${m}:${s}]${l.text}`;
+      }
+      return typeof l === "string" ? l : l.text || "";
+    })
+    .join("\n");
+}
+
 function EditLyricsModal({ accentColor, lyrics, onEditLyrics, onClose }) {
-  const [text, setText] = useState(() => {
-    if (!Array.isArray(lyrics)) return "";
-    return lyrics
-      .map((l) => {
-        if (typeof l === "object" && l.time !== undefined) {
-          const m = Math.floor(l.time / 60);
-          const s = (l.time % 60).toFixed(2).padStart(5, "0");
-          return `[${m}:${s}]${l.text}`;
-        }
-        return typeof l === "string" ? l : l.text || "";
-      })
-      .join("\n");
-  });
+  const [text, setText] = useState(() => textoDesdeLetras(lyrics));
+
+  useEffect(() => {
+    // Si cambia la canción o llega la letra mientras el modal sigue abierto,
+    // no editar el texto viejo.
+    setText(textoDesdeLetras(lyrics));
+  }, [lyrics]);
 
   const handleSave = () => {
     const lines = text.split("\n").filter((l) => l.trim());
@@ -1476,6 +1484,7 @@ export function LyricsView({
   onMoveInQueue,
   streamCacheRef,
   downloaded = false,
+  isPlaying = true,
   topOffset = 32,
 }) {
   const { settings, updateSetting } = useSettings();
@@ -1486,7 +1495,9 @@ export function LyricsView({
   const [loading, setLoading] = useState(false);
   const [source, setSource] = useState(null);
   const [currentLine, setCurrentLine] = useState(-1);
-  const [autoScroll, setAutoScroll] = useState(true);
+  const [autoScroll, setAutoScroll] = useState(() => Number(settings.lyricsScrollResume ?? 3) > 0);
+  const scrollResume = Number(settings.lyricsScrollResume ?? 3);
+  const autoScrollEnabled = Number.isFinite(scrollResume) && scrollResume > 0;
   const [isSynced, setIsSynced] = useState(false);
   const [cinemaPanelOpen, setCinemaPanelOpen] = useState(!cinemaStyle);
   const [showCinemaTitle, setShowCinemaTitle] = useState(false);
@@ -1502,6 +1513,7 @@ export function LyricsView({
   // Token por petición de letras: al cambiar de canción, la respuesta lenta
   // de la anterior no debe pisar `lyrics`/`isSynced` (podía dejar Cine vacío).
   const lyricsReqRef = useRef(0);
+  const searchLyricsReqRef = useRef(0);
   // Auto-scroll latch: distingue el scroll PROGRAMÁTICO (scrollIntoView)
   //    del scroll MANUAL. Sin esto, el smooth scroll dispara onScroll y el
   //    auto-scroll se auto-cancela (seguimiento en "brincos" cada ~3s).
@@ -1556,6 +1568,9 @@ export function LyricsView({
   //    segundo plano siguiendo su progreso. Mientras no esté (o si la canción
   //    no tiene videoclip) el fondo sigue siendo la portada.
   const [videoState, setVideoState] = useState(VIDEO_PREP_INITIAL);
+  // Canción a la que pertenece videoState: evita pintar el vídeo nuevo con
+  // el estado READY/desfase de la canción anterior durante el primer render.
+  const [videoSongId, setVideoSongId] = useState(null);
   const videoRef = useRef(null);
   // Ancho del panel de portada y cola (es un `width` fijo en el JSX de abajo):
   // el clip empieza justo donde acaba. Se mide al abrir y en cada cambio de
@@ -1634,6 +1649,7 @@ export function LyricsView({
       }
       prepareEsRef.current?.close();
       prepareEsRef.current = es;
+      let framesInvalidos = 0;
       es.onmessage = (e) => {
         if (!vigente()) {
           es.close();
@@ -1642,7 +1658,13 @@ export function LyricsView({
         let data;
         try {
           data = JSON.parse(e.data);
+          framesInvalidos = 0;
         } catch {
+          framesInvalidos += 1;
+          if (framesInvalidos >= 5) {
+            es.close();
+            setVideoState({ status: VIDEO_PREP.ERROR, progress: 0, error: "sse" });
+          }
           return; // frame no-JSON: seguir esperando el progreso
         }
         const next = normalizePrepareFrame(data);
@@ -1673,10 +1695,26 @@ export function LyricsView({
         })
         .catch((err) => {
           if (!vigente()) return;
-          // 429 = ya hay una preparación en marcha (se abrió/cerró Letras
-          // varias veces). No es un fallo real: engancharse al progreso.
+          // 429 puede ser «ya hay una preparación en marcha» o el límite de
+          // peticiones: consultar el estado real antes de abrir el SSE.
           if (err?.status === 429) {
-            seguirProgreso(token);
+            api
+              .get(`/video/status/${videoId}?max_alto=${altoPantalla()}`)
+              .then((data) => {
+                if (!vigente()) return;
+                const next = normalizeStatus(data);
+                if (next.status === VIDEO_PREP.PREPARING || next.status === VIDEO_PREP.READY) {
+                  setVideoState(next);
+                  if (next.status === VIDEO_PREP.PREPARING) seguirProgreso(token);
+                } else {
+                  setVideoState({ status: VIDEO_PREP.ERROR, progress: 0, error: "request" });
+                }
+              })
+              .catch(() => {
+                if (vigente()) {
+                  setVideoState({ status: VIDEO_PREP.ERROR, progress: 0, error: "request" });
+                }
+              });
             return;
           }
           setVideoState({ status: VIDEO_PREP.ERROR, progress: 0, error: "request" });
@@ -1707,9 +1745,11 @@ export function LyricsView({
     prepareEsRef.current?.close();
     prepareEsRef.current = null;
     if (!open || !videoBg || !song?.videoId) {
+      setVideoSongId(null);
       setVideoState(VIDEO_PREP_INITIAL);
       return;
     }
+    setVideoSongId(song.videoId);
     setVideoState(VIDEO_PREP_INITIAL);
     api
       .get(`/video/status/${song.videoId}?max_alto=${altoPantalla()}`)
@@ -1723,9 +1763,10 @@ export function LyricsView({
         else if (next.status === VIDEO_PREP.PREPARING) seguirProgreso(token);
       })
       .catch(() => {
-        // Backend caído: se comporta como «sin preparar», se queda la portada.
+        // Fallo de red transitorio: mostrar error con reintento en vez de
+        // dejar la portada muda para siempre.
         if (videoReqRef.current === token) {
-          setVideoState({ ...VIDEO_PREP_INITIAL, status: VIDEO_PREP.IDLE });
+          setVideoState({ ...VIDEO_PREP_INITIAL, status: VIDEO_PREP.ERROR, error: "status" });
         }
       });
   }, [open, videoBg, song?.videoId, prepareVideo, seguirProgreso]);
@@ -1784,8 +1825,14 @@ export function LyricsView({
             });
       // PRIMERO la posición y después play/pausa. Al revés, el clip arranca
       // en 0, el seek posterior lo pausa/reinicia y se veía como un reinicio
-      // al reabrir Letras o al adelantar la canción.
-      if (plan.seekTo !== null) video.currentTime = plan.seekTo;
+      // al reabrir Letras o al adelantar la canción. Si ya está en ese punto
+      // (p. ej. desfase negativo esperando en 0) no se repite el seek en cada
+      // timeupdate.
+      if (plan.seekTo !== null) {
+        const yaAhi =
+          Number.isFinite(video.currentTime) && Math.abs(video.currentTime - plan.seekTo) <= 0.01;
+        if (!yaAhi) video.currentTime = plan.seekTo;
+      }
       if (plan.play) {
         if (video.paused) {
           // jsdom no implementa play(): devuelve undefined. La guarda evita
@@ -1818,6 +1865,7 @@ export function LyricsView({
       "durationchange",
       "ended",
     ];
+    // `loadedmetadata` ya va en eventosVideo: un único listener por evento.
     const eventosVideo = ["play", "playing", "pause", "ended", "loadedmetadata", "seeked"];
     const onAudio = (e) => {
       const a = audioRef?.current;
@@ -1833,22 +1881,26 @@ export function LyricsView({
     };
     if (conEventos) eventosAudio.forEach((ev) => audio.addEventListener(ev, onAudio));
     eventosVideo.forEach((ev) => video.addEventListener(ev, aplicar));
-    // El fichero es local y `loadedmetadata` puede llegar antes de que este
-    // efecto se enganche. Si aún no hay metadata, el primer `aplicar` no
-    // conoce la duración; se reintenta al cargarla para que el seek inicial
-    // (reabrir Letras) no se quede a medias y el clip arranque en 0.
-    const esperandoMetadata = video.readyState < 1;
-    if (esperandoMetadata) video.addEventListener("loadedmetadata", aplicar);
     aplicar();
     return () => {
       if (conEventos) eventosAudio.forEach((ev) => audio.removeEventListener(ev, onAudio));
       eventosVideo.forEach((ev) => video.removeEventListener(ev, aplicar));
-      if (esperandoMetadata) video.removeEventListener("loadedmetadata", aplicar);
     };
     // `sleeping` y `solidOn` deciden si el <video> llega a montarse: al
     // despertar del sueño profundo el elemento se remonta y este efecto debe
     // volver a engancharse para reanudarlo (si no, quedaba en pausa en 0).
-  }, [open, videoState, audioRef, visible, overlayOpen, showCinemaStage, sleeping, solidOn]);
+    // `song?.videoId` reengancha los listeners si el audio cambia de nodo.
+  }, [
+    open,
+    videoState,
+    audioRef,
+    visible,
+    overlayOpen,
+    showCinemaStage,
+    sleeping,
+    solidOn,
+    song?.videoId,
+  ]);
 
   // Búsqueda de letras
   const [searchResults, setSearchResults] = useState(null);
@@ -1858,16 +1910,39 @@ export function LyricsView({
   const [openEditModal, setOpenEditModal] = useState(false);
 
   const handleSearchLyrics = useCallback((title, artist, sources) => {
+    const req = ++searchLyricsReqRef.current;
     setSearchLoading(true);
     setSearchResults(null);
     api
       .get(
         `/lyrics/search?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}&sources=${encodeURIComponent(sources)}`,
       )
-      .then((data) => setSearchResults(data?.results || []))
-      .catch(() => setSearchResults([]))
-      .finally(() => setSearchLoading(false));
+      .then((data) => {
+        if (req !== searchLyricsReqRef.current) return;
+        setSearchResults(data?.results || []);
+      })
+      .catch(() => {
+        if (req !== searchLyricsReqRef.current) return;
+        setSearchResults([]);
+      })
+      .finally(() => {
+        if (req === searchLyricsReqRef.current) setSearchLoading(false);
+      });
   }, []);
+
+  // Al cambiar de canción o cerrar Letras: sin respuestas de búsqueda viejas.
+  useEffect(
+    () => () => {
+      searchLyricsReqRef.current += 1;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    searchLyricsReqRef.current += 1;
+    setSearchResults(null);
+    setSearchLoading(false);
+  }, [song?.videoId]);
 
   const handleApplySearchResult = useCallback(
     (result) => {
@@ -1877,6 +1952,12 @@ export function LyricsView({
         //    cerrar letras, así que sin esto la letra buscada se perdía y al
         //    reabrir volvía la original (cache/API).
         setLyricsOverride(song?.videoId, { lines, source: result.source || "unknown" });
+        // Una búsqueda/edición manual invalida cualquier fetch automático en
+        // vuelo: su respuesta tardía no puede pisar la letra elegida.
+        lyricsReqRef.current += 1;
+        skipCacheRef.current = false;
+        setLoading(false);
+        setLyricsError(null);
         const hasTimeTags = lines.some((l) => /\[\d{1,2}:\d{2}(?:\.\d{1,3})?\]/.test(l));
         if (hasTimeTags) {
           const parsed = parseLrc(lines);
@@ -1904,6 +1985,10 @@ export function LyricsView({
         // Igual que la búsqueda: la edición también vive en localStorage,
         // si no se perdía al cerrar la pantalla de letras.
         setLyricsOverride(song?.videoId, { lines, source: "editado" });
+        lyricsReqRef.current += 1;
+        skipCacheRef.current = false;
+        setLoading(false);
+        setLyricsError(null);
         const hasTimeTags = lines.some((l) => /\[\d{1,2}:\d{2}(?:\.\d{1,3})?\]/.test(l));
         if (hasTimeTags) {
           const parsed = parseLrc(lines);
@@ -1945,6 +2030,7 @@ export function LyricsView({
     } else {
       setLyrics([]);
       setIsSynced(false);
+      setSource(null);
     }
   }, []);
 
@@ -1956,12 +2042,16 @@ export function LyricsView({
     if (!open || !song?.videoId) return undefined;
     const token = ++lyricsReqRef.current;
     const vigente = () => lyricsReqRef.current === token;
+    // Consumir el flag de recarga al arrancar el efecto: si la petición se
+    // cancela al cambiar de canción, la siguiente no hereda el «forzar».
+    const forzar = skipCacheRef.current;
+    skipCacheRef.current = false;
     setLyrics(null);
     setLyricsError(null);
+    setSource(null);
     setLoading(true);
     setCurrentLine(-1);
     currentLineRef.current = -1;
-    setAutoScroll(true);
     setIsSynced(false);
     setWordIdx(-1);
     wordIdxRef.current = -1;
@@ -1985,7 +2075,7 @@ export function LyricsView({
     // Letra elegida por el usuario (Buscar/Editar letras) — persistida en
     //    localStorage por videoId, sobrevive al desmontar el overlay. Solo la
     //    salta una recarga forzada ("Recargar letras" la limpia aparte).
-    if (!skipCacheRef.current) {
+    if (!forzar) {
       const override = getLyricsOverride(videoId);
       if (override) {
         processLyricsData({ lyrics: override.lines, source: override.source });
@@ -1996,7 +2086,7 @@ export function LyricsView({
 
     // Verificar cache primero (pre-cargado por usePlayer) — SOLO si no es reload forzado
     const cached = lyricsCacheRef?.current?.[videoId];
-    if (cached?.lyrics && !skipCacheRef.current) {
+    if (cached?.lyrics && !forzar) {
       processLyricsData(cached);
       setLoading(false);
       return; // Usó cache, no necesita fetch
@@ -2005,7 +2095,7 @@ export function LyricsView({
     // Persistida en localStorage (sobrevive a recargas/reinicios): sin ella,
     // abrir la app sin internet dejaba la pantalla de letras vacía aunque
     // la canción se hubiera escuchado antes con conexión.
-    if (!skipCacheRef.current) {
+    if (!forzar) {
       const stored = getStoredLyrics(videoId);
       if (stored) {
         if (lyricsCacheRef?.current) lyricsCacheRef.current[videoId] = stored;
@@ -2021,6 +2111,9 @@ export function LyricsView({
         `/lyrics/${videoId}?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}`,
       )
       .then((data) => {
+        // La respuesta puede llegar después de cambiar de canción o de una
+        // recarga más reciente: no debe pisar ni la UI ni la caché.
+        if (!vigente()) return;
         // Reflejar en el cache lo que se mostró: sin esto, "Recargar letras"
         //    dejaba la pantalla con la letra fresca pero al reabrir volvía la
         //    vieja que seguía cacheada.
@@ -2029,9 +2122,6 @@ export function LyricsView({
           // …y persistirla: la próxima apertura sin internet la sirve ya.
           storeLyrics(videoId, data);
         }
-        // La respuesta puede llegar después de cambiar de canción: la caché
-        // de la anterior se conserva, pero su UI no puede pisar la actual.
-        if (!vigente()) return;
         processLyricsData(data);
       })
       .catch((err) => {
@@ -2044,10 +2134,6 @@ export function LyricsView({
       .finally(() => {
         if (!vigente()) return;
         setLoading(false);
-        // Reset via REF (no state): no re-dispara el efecto → sin doble fetch
-        //    ni re-uso de la cache vieja. El cache vuelve a funcionar en la
-        //    próxima canción.
-        skipCacheRef.current = false;
       });
 
     return () => {
@@ -2078,7 +2164,7 @@ export function LyricsView({
     // palabra solo repintan un fondo invisible. El reloj se detiene entero y,
     // al cerrar el overlay, este efecto se re-programa, resetea wordLineRef y
     // recalcula desde audio.currentTime (mismo patrón que `visible`).
-    if (!open || !isSynced || !visible || overlayOpen) return undefined;
+    if (!open || !isSynced || !visible || overlayOpen || !lyricsVisible) return undefined;
     if (!Array.isArray(lyrics) || lyrics.length === 0) return undefined;
     wordLineRef.current = -1; // las letras pueden haber cambiado (reload)
     let timerId = 0;
@@ -2228,12 +2314,16 @@ export function LyricsView({
       suelta(enganchado);
       enganchado = null;
     };
-  }, [open, isSynced, visible, overlayOpen, lyrics, progressRef, audioRef]);
+  }, [open, isSynced, visible, overlayOpen, lyrics, progressRef, audioRef, lyricsVisible]);
 
   const readPlaybackTime = useCallback(() => {
+    // progressRef lo resetea playSong al instante al cambiar de canción; el
+    // <audio> puede seguir un instante con el currentTime de la anterior.
+    const progressTime = progressRef?.current;
+    if (typeof progressTime === "number" && Number.isFinite(progressTime)) return progressTime;
     const audioTime = audioRef?.current?.currentTime;
-    if (typeof audioTime === "number" && !Number.isNaN(audioTime)) return audioTime;
-    return typeof progressRef?.current === "number" ? progressRef.current : 0;
+    if (typeof audioTime === "number" && Number.isFinite(audioTime)) return audioTime;
+    return 0;
   }, [audioRef, progressRef]);
 
   // Un título por canción/sesión. Se consume al entrar: si la reproducción
@@ -2244,11 +2334,14 @@ export function LyricsView({
   }, [open, song?.videoId]);
 
   useEffect(() => {
-    if (!cinemaStyle) {
+    if (!cinemaStyle || !open || !showCinemaStage) {
       setShowCinemaTitle(false);
+      // Si el escenario se desmontó antes de consumir el título (cambio de
+      // canción/carga), al volver a montarse debe reevaluarse, no quedarse
+      // pendiente ni reproducirse tarde.
+      if (!showCinemaStage) cinemaTitleCheckedRef.current = "";
       return;
     }
-    if (!open || !showCinemaStage) return;
     const titleKey = String(song?.videoId || "");
     if (!titleKey || cinemaTitleCheckedRef.current === titleKey) return;
     const playbackTime = readPlaybackTime();
@@ -2261,7 +2354,16 @@ export function LyricsView({
   // Auto-scroll to current synced line
 
   useEffect(() => {
+    setAutoScroll(autoScrollEnabled);
+    if (autoScrollEnabled) lastScrolledLineRef.current = -1;
+  }, [autoScrollEnabled, song?.videoId]);
+
+  useEffect(() => {
     if (!isSynced || !Array.isArray(lyrics) || lyrics.length === 0) return;
+    if (!autoScrollEnabled) {
+      lastScrolledLineRef.current = -1;
+      return;
+    }
     if (!lyricsVisible) {
       // Con la letra oculta no hay nada que centrar. Se invalida la última
       // línea para que al volver a mostrarla se recolte en la activa.
@@ -2271,11 +2373,13 @@ export function LyricsView({
     if (!autoScroll || currentLine < 0 || !lyricsContainerRef.current) return;
     if (currentLine === lastScrolledLineRef.current) return;
 
-    // Solo hacer scroll cuando cambia la línea activa (no cada frame):
-    //    evita "saltos" constantes y micro-jitter del smooth scroll.
-    lastScrolledLineRef.current = currentLine;
     const el = lineRefs.current[currentLine];
     if (!el) return;
+    // Solo hacer scroll cuando cambia la línea activa (no cada frame):
+    //    evita "saltos" constantes y micro-jitter del smooth scroll.
+    // Se marca después de comprobar que el nodo existe (en Cine no hay líneas
+    // de lista; marcarlo antes impedía recentrar al volver a la lista).
+    lastScrolledLineRef.current = currentLine;
 
     // Banda central 30–70%: mientras la línea activa siga dentro, NO hay
     // scroll. Medido 03/10 (sonda K, pareado al mismo punto de la canción):
@@ -2294,7 +2398,12 @@ export function LyricsView({
     }
     scrollLatchRef.current = performance.now();
     el.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [currentLine, lyrics, isSynced, autoScroll, lyricsVisible]);
+  }, [currentLine, lyrics, isSynced, autoScroll, autoScrollEnabled, lyricsVisible]);
+
+  useEffect(() => {
+    // Al entrar/salir de Cine las líneas de la lista se desmontan/montan.
+    lastScrolledLineRef.current = -1;
+  }, [showCinemaStage]);
 
   // Reset scroll timer when user scrolls manually
 
@@ -2305,12 +2414,13 @@ export function LyricsView({
     if (performance.now() - scrollLatchRef.current < SCROLL_LATCH_MS) return;
     setAutoScroll(false);
     clearTimeout(scrollTimerRef.current);
-    const delay = (settings.lyricsScrollResume || 3) * 1000;
+    const delayMs = Number(settings.lyricsScrollResume ?? 3) * 1000;
+    if (!Number.isFinite(delayMs) || delayMs <= 0) return; // auto-scroll off
     scrollTimerRef.current = setTimeout(() => {
       // Al reanudar, re-centrar en la línea activa actual
       lastScrolledLineRef.current = -1;
       setAutoScroll(true);
-    }, delay);
+    }, delayMs);
   }, [isSynced, settings.lyricsScrollResume]);
 
   useEffect(() => {
@@ -2378,6 +2488,8 @@ export function LyricsView({
     setBgBlurUrl("");
     if (!open || !bgThumb) return;
     let cancelled = false;
+    let idleId = null;
+    let fallbackTimer = null;
     const proxyUrl = `${api.base}/thumbnail-proxy?url=${encodeURIComponent(bgThumb)}`;
 
     const succeed = (url) => {
@@ -2412,9 +2524,9 @@ export function LyricsView({
         }
       };
       if (typeof window.requestIdleCallback === "function") {
-        window.requestIdleCallback(run, { timeout: 1500 });
+        idleId = window.requestIdleCallback(run, { timeout: 1500 });
       } else {
-        setTimeout(run, 120); // jsdom/tests: sin requestIdleCallback
+        fallbackTimer = setTimeout(run, 120); // jsdom/tests: sin requestIdleCallback
       }
     };
     const fail = () => {
@@ -2437,6 +2549,10 @@ export function LyricsView({
     imgProxy.src = proxyUrl;
     return () => {
       cancelled = true;
+      if (idleId !== null && typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(idleId);
+      }
+      if (fallbackTimer !== null) clearTimeout(fallbackTimer);
     };
   }, [open, bgThumb]);
 
@@ -2457,7 +2573,8 @@ export function LyricsView({
   const handleDragEnd = useCallback(
     (event) => {
       const { active, over } = event;
-      if (active.id !== over.id) {
+      if (!over || active.id === over.id) return;
+      {
         const oldIndex = queue.findIndex((s) => s.videoId === active.id);
         const newIndex = queue.findIndex((s) => s.videoId === over.id);
         if (oldIndex !== -1 && newIndex !== -1) {
@@ -2476,6 +2593,8 @@ export function LyricsView({
   //       y dnd-kit transform va en SortableQueueItem (hijo) — no hay conflicto
   const [swipeData, setSwipeData] = useState({ index: -1, delta: 0, exiting: false });
   const swipeCleanupRef = useRef(null); // cleanup de rAF/setTimeout en unmount
+  const queueRef = useRef(queue);
+  queueRef.current = queue;
 
   // Constantes de swipe: límites MUCHO más ajustados
   const SWIPE_MAX_NO_RESIST = 80; // Hasta aquí sin resistencia
@@ -2493,6 +2612,7 @@ export function LyricsView({
 
       const row = e.currentTarget;
       const startX = e.clientX;
+      const cancionSw = queueRef.current?.[index]?.videoId || null;
       row.setPointerCapture(e.pointerId);
 
       const bg = row.parentElement?.querySelector(".swipe-bg");
@@ -2527,9 +2647,16 @@ export function LyricsView({
         document.body.style.userSelect = "";
         document.body.style.webkitUserSelect = "";
 
-        row.releasePointerCapture(ue.pointerId);
+        try {
+          if (!row.hasPointerCapture || row.hasPointerCapture(ue.pointerId)) {
+            row.releasePointerCapture(ue.pointerId);
+          }
+        } catch {
+          // La captura ya se perdió (pointercancel): no abortar el cleanup.
+        }
         row.removeEventListener("pointermove", onMove);
         row.removeEventListener("pointerup", onUp);
+        row.removeEventListener("pointercancel", onUp);
 
         if (bg) {
           bg.style.transition = "opacity .15s";
@@ -2563,7 +2690,14 @@ export function LyricsView({
             cancelled: false,
             timer: setTimeout(() => {
               if (swipeCleanupRef.current?.cancelled) return;
-              if (isExit) onRemoveFromQueue?.(index);
+              if (isExit) {
+                // Borrar por canción, no por índice: la cola pudo reordenarse
+                // durante los 380 ms de animación.
+                const liveIdx = cancionSw
+                  ? queueRef.current.findIndex((s) => s?.videoId === cancionSw)
+                  : -1;
+                if (liveIdx >= 0) onRemoveFromQueue?.(liveIdx);
+              }
               // Reset completo
               setSwipeData({ index: -1, delta: 0, exiting: false });
             }, delay),
@@ -2580,17 +2714,21 @@ export function LyricsView({
   );
 
   const fontSizeMap = { small: "30px", medium: "36px", large: "44px" };
-  const lyricsFontSize = fontSizeMap[settings.lyricsFontSize] || "34px";
+  const lyricsFontSize = fontSizeMap[settings.lyricsFontSize] || "36px";
   const textAlign = settings.lyricsTextPos === "center" ? "center" : "left";
   const cinemaPanelHidden = showCinemaStage && !cinemaPanelOpen;
   const defaultVideoLeft = cinemaPanelHidden ? 0 : 380;
   const cinemaLite = !animOn || !blurOn || solidOn;
-  // El vídeo ocupa la capa 1 (en vez de la portada) cuando está listo.
-  const videoActivo = !solidOn && !sleeping && isVideoReady(videoState);
+  // El vídeo ocupa la capa 1 (en vez de la portada) cuando está listo y su
+  // estado pertenece a la canción actual (sin el desfase de la anterior).
+  const videoActivo =
+    videoSongId === song?.videoId && !solidOn && !sleeping && isVideoReady(videoState);
   // Rebote de Cine: solo con Cine visible, animación activa y el ajuste
   // encendido. El análisis es local (Web Audio), sin red.
   const cinemaBeatOn =
     showCinemaStage &&
+    isPlaying &&
+    lyricsVisible &&
     settings.lyricsCinemaBeat !== false &&
     settings.lyricsAnimate !== false &&
     !cinemaLite &&
@@ -2634,10 +2772,9 @@ export function LyricsView({
     }),
   };
 
-  // El vídeo vive en la capa de fondo, separado del escenario Cine: meterlo
-  // dentro del grupo aislado del escenario lo ocultaba y hacía más pesada su
-  // composición (se quedaba congelado). En Cine el escenario usa `has-video`
-  // para no aislar/tapar el clip.
+  // El vídeo vive siempre en la capa de fondo (fuera del escenario Cine):
+  // meterlo dentro del grupo aislado lo ocultaba y congelaba su composición.
+  // En Cine el escenario usa `has-video` para no aislar/tapar el clip.
   const videoElement = React.useMemo(() => {
     if (!videoActivo) return null;
     return (
@@ -3000,6 +3137,7 @@ export function LyricsView({
       )}
       {openEditModal && (
         <EditLyricsModal
+          key={song?.videoId || "sin-cancion"}
           accentColor={accentColor}
           lyrics={lyrics}
           onEditLyrics={handleEditLyrics}

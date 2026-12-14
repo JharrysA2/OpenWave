@@ -73,7 +73,6 @@ export function useDragScroll() {
   const onMouseDown = (e) => {
     const el = ref.current;
     const s = state.current;
-    s.moved = false;
     if (!el || e.button !== 0) return;
     // Zona de scrollbar (existe solo con overflow): la arrastra el propio
     // browser. En jsdom clientWidth es 0 → sin layout → se omite el chequeo.
@@ -83,6 +82,9 @@ export function useDragScroll() {
         return;
       }
     }
+    // Solo un mousedown izquierdo válido reinicia el estado del gesto: un
+    // clic derecho/scrollbar no debe consumir el moved del arrastre anterior.
+    s.moved = false;
     s.active = true;
     s.startX = e.clientX;
     s.startScroll = el.scrollLeft;

@@ -111,17 +111,16 @@ fn aplicar_workarounds_webkit() {
     if !hay_gpu_nvidia() {
         return;
     }
-    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_some()
-        || std::env::var_os("__NV_DISABLE_EXPLICIT_SYNC").is_some()
-    {
-        return;
-    }
     match sesion_wayland() {
         Some(true) => {
-            std::env::set_var("__NV_DISABLE_EXPLICIT_SYNC", "1");
+            if std::env::var_os("__NV_DISABLE_EXPLICIT_SYNC").is_none() {
+                std::env::set_var("__NV_DISABLE_EXPLICIT_SYNC", "1");
+            }
         }
         Some(false) => {
-            std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+            if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+                std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+            }
         }
         None => {}
     }

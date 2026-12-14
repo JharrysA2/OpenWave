@@ -728,10 +728,10 @@ fn raices_datos_heredados() -> Vec<PathBuf> {
 /// Se llama ANTES de arrancar el backend: si no, éste crearía su base de
 /// datos vacía y la migración ya no tendría dónde meter los datos. Devuelve
 /// los orígenes para que `setup` pueda lanzar la segunda fase.
-fn migrar_si_hace_falta(data_dir: &Path) -> Vec<PathBuf> {
+fn migrar_si_hace_falta(data_dir: &Path) -> Option<Vec<PathBuf>> {
     let origenes = raices_datos_heredados();
     if origenes.is_empty() || data_dir.join(MARCADOR_MIGRACION).exists() {
-        return origenes;
+        return Some(origenes);
     }
     match migrar_ficheros(data_dir, &origenes) {
         Ok(0) => {}
@@ -742,12 +742,17 @@ fn migrar_si_hace_falta(data_dir: &Path) -> Vec<PathBuf> {
                 data_dir.display()
             ),
         ),
-        Err(e) => log_app(
-            data_dir,
-            &format!("no se pudieron migrar los datos antiguos: {e}"),
-        ),
+        Err(e) => {
+            // Sin la fase crítica (BD/WAL) no se lanza la de carpetas ni se
+            // escribe el marcador: el próximo arranque lo reintenta.
+            log_app(
+                data_dir,
+                &format!("no se pudieron migrar los datos antiguos: {e}"),
+            );
+            return None;
+        }
     }
-    origenes
+    Some(origenes)
 }
 
 /// Segunda fase: descargas y letras en un hilo, sin bloquear la ventana.
@@ -1047,7 +1052,7 @@ pub fn run() {
             // backend arranca primero crea su base de datos vacía y ya no
             // hay dónde meter los datos del usuario. Solo la base de datos y
             // los ficheros pequeños; las descargas van en segundo plano.
-            let origenes_migracion = migrar_si_hace_falta(&data_dir);
+            let origenes_migracion = migrar_si_hace_falta(&data_dir).unwrap_or_default();
 
             // Candidatos de intérprete, en orden:
             //  1. runtime empaquetado (instalación Windows: Python embebido

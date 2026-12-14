@@ -10,7 +10,7 @@ export function useSongOptions({
   playNext,
   playSong,
   setShuffleActive,
-  setLiked,
+  removeLike,
   setDownloads,
   setPlaylistPickerOpen,
   setPlaylistPickerSong,
@@ -94,11 +94,7 @@ export function useSongOptions({
       }}
       onDeleteSong={(videoId) => {
         if (!videoId) return;
-        setLiked((prev) => {
-          const n = new Set(prev);
-          n.delete(videoId);
-          return n;
-        });
+        removeLike?.(videoId);
         toast("Eliminada de biblioteca", "info");
       }}
     />

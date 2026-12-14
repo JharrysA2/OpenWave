@@ -64,14 +64,23 @@ function VolSlider({ visible, volPos, volume, onVolume, accentColor, onMouseEnte
   );
 
   useEffect(() => {
-    if (!dragging) return;
-    const handleMove = (e) => calcVolume(e.clientY);
+    if (!dragging) return undefined;
+    const handleMove = (e) => {
+      if ((e.buttons & 1) === 0) {
+        setDragging(false);
+        return;
+      }
+      calcVolume(e.clientY);
+    };
     const handleUp = () => setDragging(false);
+    const handleBlur = () => setDragging(false);
     window.addEventListener("mousemove", handleMove);
     window.addEventListener("mouseup", handleUp);
+    window.addEventListener("blur", handleBlur);
     return () => {
       window.removeEventListener("mousemove", handleMove);
       window.removeEventListener("mouseup", handleUp);
+      window.removeEventListener("blur", handleBlur);
     };
   }, [dragging, calcVolume]);
 
@@ -393,14 +402,17 @@ export const PlayerBar = memo(function PlayerBar({
   };
 
   useEffect(() => {
-    return () => clearTimeout(volHoverTimerRef.current);
+    return () => {
+      clearTimeout(volHoverTimerRef.current);
+      clearTimeout(cfTimerRef.current);
+    };
   }, []);
 
-  const totalDisplay =
-    // V3: durante un crossfade, la duración ya podría ser la de la siguiente
-    //    canción — mostrar la que se pintó por última vez en la barra hasta que
-    //    el swap esté completo (evita que el rótulo cambie en medio del fade).
-    paintedDurationRef.current != null ? fmtTime(paintedDurationRef.current) : fmtTime(duration);
+  // La duración en estado ya solo cambia al hacer swap en el crossfade
+  // (AudioElements ignora la metadata del audio entrante), así que el total
+  // debe seguir a `duration` en el mismo render; leer la ref pintada dejaba
+  // el rótulo un render por detrás cuando llegaba la duración real.
+  const totalDisplay = fmtTime(duration);
 
   const handleProgressClick = (e) => {
     if (!progressBarRef.current || !duration || !onSeek) return;
@@ -748,7 +760,7 @@ export const PlayerBar = memo(function PlayerBar({
           {/* Crossfade — el icono NO se sustituye por «5s» en hover: el
               intercambio de contenido también rompía el backdrop-filter
               (WebKit 328821). La duración va en el aria-label. */}
-          <div style={{ position: "relative" }}>
+          <div style={{ position: "relative" }} onMouseEnter={openCf} onMouseLeave={closeCf}>
             <button
               ref={cfBtnRef}
               aria-label={

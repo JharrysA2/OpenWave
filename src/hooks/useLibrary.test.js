@@ -287,6 +287,22 @@ describe("useLibrary", () => {
     mockFetch.mockRestore();
   });
 
+  it("removeLike quita el id y sus metadatos de localStorage sin añadir si no estaba", () => {
+    const { result } = renderHook(() => useLibrary());
+    act(() => result.current.toggleLike("del1", { title: "Borrar", artist: "Artista" }));
+    expect(result.current.liked.has("del1")).toBe(true);
+
+    act(() => result.current.removeLike("del1"));
+    expect(result.current.liked.has("del1")).toBe(false);
+    expect(result.current.likedMeta.del1).toBeUndefined();
+    expect(JSON.parse(localStorage.getItem("sw_liked_v2"))).not.toContain("del1");
+    expect(JSON.parse(localStorage.getItem("sw_liked_meta_v1")).del1).toBeUndefined();
+
+    act(() => result.current.removeLike("no-estaba"));
+    expect(result.current.liked.has("no-estaba")).toBe(false);
+    expect(result.current.liked.size).toBe(0);
+  });
+
   // setLiked direct
 
   it("should allow direct setLiked", () => {

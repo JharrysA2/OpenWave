@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { setBackendHidden } from "../utils/backendHealth";
 
 /**
  * ¿Está la ventana minimizada (Win32 IsIconic) vía IPC de Tauri?
@@ -72,29 +73,68 @@ export function useVisibility() {
   const seqRef = useRef(0);
   /** Último estado de minimizado ya conocido (para el paso síncrono). */
   const minimizedRef = useRef(false);
+  /** Evita setState/IPC huérfanos tras desmontar. */
+  const aliveRef = useRef(false);
+  /** Última visibilidad real de la ventana Tauri (null = sin runtime Tauri). */
+  const winVisibleRef = useRef(null);
+  /** Solo una consulta IPC en vuelo: el watchdog no invalida sus resultados. */
+  const inFlightRef = useRef(false);
+  const pendingRef = useRef(false);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+      seqRef.current += 1;
+      setBackendHidden(null);
+    };
+  }, []);
 
   const [visible, setVisible] = useState(() => {
     if (typeof document === "undefined") return true;
     return document.visibilityState !== "hidden";
   });
 
-  const reconcile = useCallback(() => {
+  const consultarVentana = useCallback(() => {
+    if (!aliveRef.current) return;
+    if (inFlightRef.current) {
+      pendingRef.current = true;
+      return;
+    }
+    inFlightRef.current = true;
     const seq = ++seqRef.current;
-    const docVisible = typeof document === "undefined" || document.visibilityState !== "hidden";
-
-    // Congelado inmediato con el último estado conocido; la consulta a Tauri
-    // de abajo puede despertar aunque el documento siga "hidden" (WebKitGTK
-    // lo deja así al volver de otro workspace y la app quedaba clavada).
-    setVisible(docVisible ? !minimizedRef.current : false);
-
-    Promise.all([isWindowMinimized(), isWindowVisible()]).then(([min, winVisible]) => {
-      if (seq !== seqRef.current) return; // otra reconciliación más reciente manda
-      minimizedRef.current = min;
-      // En Tauri manda la ventana real; sin Tauri (null) manda el documento.
-      const nowVisible = winVisible === null ? docVisible && !min : Boolean(winVisible && !min);
-      setVisible(nowVisible);
-    });
+    Promise.all([isWindowMinimized(), isWindowVisible()])
+      .then(([min, winVisible]) => {
+        if (!aliveRef.current || seq !== seqRef.current) return;
+        minimizedRef.current = min;
+        winVisibleRef.current = winVisible;
+        const docVisible = typeof document === "undefined" || document.visibilityState !== "hidden";
+        // En Tauri manda la ventana real; sin Tauri (null) manda el documento.
+        const nowVisible = winVisible === null ? docVisible && !min : Boolean(winVisible && !min);
+        setVisible(nowVisible);
+        // El heartbeat usa la misma verdad real de ventana (en WebView2
+        // minimizar no cambia visibilityState y en WebKitGTK puede quedar hidden).
+        setBackendHidden(winVisible === null ? null : !nowVisible);
+      })
+      .finally(() => {
+        inFlightRef.current = false;
+        if (pendingRef.current && aliveRef.current) {
+          pendingRef.current = false;
+          consultarVentana();
+        }
+      });
   }, []);
+
+  const reconcile = useCallback(() => {
+    const docVisible = typeof document === "undefined" || document.visibilityState !== "hidden";
+    const staleDocHidden = !docVisible && winVisibleRef.current === true && !minimizedRef.current;
+    // Si el documento sigue hidden solo porque WebKitGTK no lo actualizó,
+    // no se fuerza un falso congelado en cada tick del watchdog.
+    if (!staleDocHidden) {
+      setVisible(docVisible ? !minimizedRef.current : false);
+    }
+    consultarVentana();
+  }, [consultarVentana]);
 
   useEffect(() => {
     const onDoc = () => reconcile();
@@ -106,19 +146,25 @@ export function useVisibility() {
     reconcile(); // estado inicial (por si arranca minimizada)
 
     // Eventos de ventana de Tauri: fuera de Tauri (tests) lanza y se omite.
+    // Suscripción independiente por evento para no perder una si la otra falla.
     let cancelled = false;
     const unsubs = [];
     (async () => {
       try {
         const w = getCurrentWindow();
-        const subs = await Promise.all([
+        const results = await Promise.allSettled([
           w.onResized(() => reconcile()),
           w.onFocusChanged(() => reconcile()),
         ]);
-        if (cancelled) {
-          subs.forEach((u) => u());
-        } else {
-          unsubs.push(...subs);
+        for (const r of results) {
+          if (r.status !== "fulfilled") continue;
+          if (cancelled) {
+            try {
+              r.value();
+            } catch {}
+          } else {
+            unsubs.push(r.value);
+          }
         }
       } catch {
         /* sin runtime Tauri: visibilitychange + blur/focus bastan */
@@ -148,7 +194,11 @@ export function useVisibility() {
   // Tauri manda la ventana real; sin Tauri el documento sigue decidiendo.
   useEffect(() => {
     if (visible) return undefined;
-    const wd = setInterval(() => reconcile(), 1000);
+    const wd = setInterval(() => {
+      // Con una consulta ya en vuelo no se lanza otra: si el IPC tarda más
+      // de 1 s, los ticks no invalidan el resultado bueno que está por llegar.
+      if (!inFlightRef.current) reconcile();
+    }, 1000);
     return () => clearInterval(wd);
   }, [visible, reconcile]);
 

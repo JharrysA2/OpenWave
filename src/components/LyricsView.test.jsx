@@ -1695,9 +1695,17 @@ describe("LyricsView — vídeo de fondo", () => {
   it("un 429 del preparador no muestra error: se engancha al progreso", async () => {
     conAjuste();
     const es = stubEventSource();
+    let statusCalls = 0;
     mockApiGet.mockImplementation((path) => {
       if (path.startsWith("/lyrics/")) return Promise.resolve({ lyrics: null });
-      if (path.startsWith("/video/status/")) return Promise.resolve({ prepared: false });
+      if (path.startsWith("/video/status/")) {
+        statusCalls += 1;
+        // Primera consulta: IDLE → POST. Tras el 429 se consulta de nuevo y
+        // confirma que ya hay una preparación en marcha.
+        return Promise.resolve(
+          statusCalls === 1 ? { prepared: false } : { preparing: true, progress: 10 },
+        );
+      }
       return Promise.resolve({});
     });
     mockApiPost.mockRejectedValue(Object.assign(new Error("HTTP 429"), { status: 429 }));

@@ -21,15 +21,28 @@ import { isOverlayActive } from "./useOverlayLayer";
 // Pila de capas con ESC: la última en montar es la que está encima.
 const escStack = [];
 
+const TEXT_INPUT_TYPES = new Set([
+  "",
+  "text",
+  "search",
+  "email",
+  "password",
+  "url",
+  "tel",
+  "number",
+]);
+
 /** ¿El elemento enfocado es un campo donde el usuario puede estar escribiendo? */
 function isEditable(el) {
   if (!el) return false;
-  return (
-    el.tagName === "INPUT" ||
-    el.tagName === "TEXTAREA" ||
-    el.tagName === "SELECT" ||
-    el.isContentEditable === true
-  );
+  if (el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable === true) {
+    return true;
+  }
+  if (el.tagName === "INPUT") {
+    const type = String(el.getAttribute?.("type") || el.type || "text").toLowerCase();
+    return TEXT_INPUT_TYPES.has(type);
+  }
+  return false;
 }
 
 /**
@@ -48,7 +61,7 @@ export function useEscClose(active = true, close) {
     escStack.push(entry);
 
     const onKey = (e) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
       // Otro overlay está encima: él se encarga (o no hay ESC para nosotros).
       if (escStack[escStack.length - 1] !== entry) return;
       e.preventDefault();
@@ -75,7 +88,7 @@ export function useEscBack(onBack) {
 
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
       // Hay una capa encima: que la cierre ella (ESC = «salir de lo de arriba»).
       if (escStack.length > 0) return;
       if (isOverlayActive()) return;

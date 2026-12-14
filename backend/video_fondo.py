@@ -437,10 +437,12 @@ def calidad_suficiente(video_id: str, max_alto: int | None = None) -> bool:
     try:
         ruta = get_output_path(video_id)
         if ruta is None:
-            return True
+            return False
         edad = time.time() - ruta.stat().st_mtime
     except OSError:
-        return True
+        # El fichero desapareció o no se puede leer: no dar por bueno un
+        # vídeo que el <video> recibiría como 404.
+        return False
     return edad < _REINTENTO_SEG and not _cookies_nuevas_tras(ruta)
 
 
@@ -869,11 +871,14 @@ def _resolver_desfase(
     desajuste, guardado = db_get_desfase_videoclip(video_id)
     if guardado is not None:
         return guardado
+    if desajuste is None and usar_oficial and fuente_id != video_id:
+        # No se pudo comparar duraciones: no congelar un 0 como si estuviera
+        # medido; el caller lo trata como no medible en este intento.
+        return None
     if (
         not usar_oficial
         or fuente_id == video_id
-        or desajuste is None
-        or desajuste <= DESAJUSTE_SIN_MEDIDA
+        or (desajuste is not None and desajuste <= DESAJUSTE_SIN_MEDIDA)
     ):
         with suppress(Exception):
             db_set_desfase_videoclip(video_id, 0.0)
@@ -910,11 +915,15 @@ def _resolver_desfase(
 
 def video_cache_size() -> int:
     """Bytes totales de los vídeos finales cacheados."""
-    return sum(
-        p.stat().st_size
-        for p in VIDEO_DIR.glob("*")
-        if p.suffix.lstrip(".") in _FINAL_EXTS and p.is_file()
-    )
+    total = 0
+    for p in VIDEO_DIR.glob("*"):
+        if p.suffix.lstrip(".") not in _FINAL_EXTS or not p.is_file():
+            continue
+        try:
+            total += p.stat().st_size
+        except OSError:
+            continue
+    return total
 
 
 def _evict_if_needed() -> int:
@@ -928,16 +937,17 @@ def _evict_if_needed() -> int:
     total = video_cache_size()
     if total <= VIDEO_CACHE_MAX_BYTES:
         return 0
-    files = sorted(
-        (
-            p
-            for p in VIDEO_DIR.glob("*")
-            if p.suffix.lstrip(".") in _FINAL_EXTS and p.is_file()
-        ),
-        key=lambda p: p.stat().st_mtime,
-    )
+    files = []
+    for p in VIDEO_DIR.glob("*"):
+        if p.suffix.lstrip(".") not in _FINAL_EXTS or not p.is_file():
+            continue
+        try:
+            files.append((p.stat().st_mtime, p))
+        except OSError:
+            continue
+    files.sort(key=lambda item: item[0])
     removed = 0
-    for p in files:
+    for _, p in files:
         if total <= VIDEO_CACHE_MAX_BYTES:
             break
         try:

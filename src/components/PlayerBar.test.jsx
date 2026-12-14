@@ -171,6 +171,16 @@ describe("PlayerBar", () => {
     expect(matches.length).toBeGreaterThanOrEqual(1);
   });
 
+  it("el popup del crossfade se abre al pasar el ratón por su botón", () => {
+    renderBar({ song, crossfadeDuration: 5 });
+    const btn = screen.getByLabelText("Crossfade 5s");
+    const popup = screen.getByText("Crossfade").parentElement.parentElement;
+    expect(popup.style.opacity).toBe("0");
+    fireEvent.mouseEnter(btn.parentElement);
+    expect(popup.style.opacity).toBe("1");
+    expect(popup.style.pointerEvents).toBe("all");
+  });
+
   it("should hide crossfade duration span when off", () => {
     renderBar({ crossfadeDuration: 0 });
     // The crossfade button should NOT show "Xs" when crossfadeDuration is 0
@@ -435,6 +445,9 @@ describe("PlayerBar — progreso imperativo", () => {
     await waitFor(() =>
       expect(screen.getByTestId("progress-fill").style.transform).toBe("scaleX(0.100)"),
     );
+    // El total también se actualiza en el mismo render (sin quedar en 0:00
+    // hasta el siguiente repintado).
+    expect(screen.getByText("2:00")).toBeInTheDocument();
   });
 
   it("avanza con su tick mientras suena música", async () => {

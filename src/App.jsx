@@ -75,7 +75,6 @@ function AppInner() {
   }, [settings.defaultSearchTab, setSearchTab]);
   const {
     liked,
-    setLiked,
     likedMeta,
     history,
     setHistory,
@@ -83,6 +82,7 @@ function AppInner() {
     setDownloads,
     playlists,
     toggleLike,
+    removeLike,
     mostPlayed,
     refreshPlaylists,
     status: libraryStatus,
@@ -103,7 +103,6 @@ function AppInner() {
     settings.playbackQuality || "standard",
     settings.downloadQuality || "192",
     settings.queueRecommendations ?? false,
-    settings.pauseHistory ?? false,
   );
   const {
     currentSong,
@@ -129,6 +128,7 @@ function AppInner() {
     progressRef,
     loggedSongRef,
     currentlyPlayingSongRef,
+    loadingRef,
     streamCacheRef,
     lyricsCacheRef,
     proxyRetryRef,
@@ -201,8 +201,10 @@ function AppInner() {
     if (!sleep) return undefined;
     const fire = () => {
       setSleep(null);
-      if (isPlayingRef.current) togglePlay();
-      toast("Temporizador: reproducción pausada", "info");
+      if (isPlayingRef.current) {
+        togglePlay();
+        toast("Temporizador: reproducción pausada", "info");
+      }
     };
     const remaining = sleep.at - Date.now();
     if (remaining <= 0) {
@@ -281,6 +283,9 @@ function AppInner() {
   //    Suprime errores causados por crossfade cleanup (src="") y aborts.
   const handleAudioError = useCallback(
     (e) => {
+      // Solo el audio actual: el del crossfade lo gestiona performCrossfade.
+      if (e.target !== audioRef?.current) return;
+      if (loadingRef?.current) return;
       if (!e.target.error) return;
       const code = e.target.error.code;
       const msg = (e.target.error.message || "").toLowerCase();
@@ -301,9 +306,10 @@ function AppInner() {
       // borde para TODOS los tipos). useToast deduplica si el mismo fallo
       // llega también de playSong.
       console.warn(`[audio] playback error (code=${code})`);
+      setIsPlaying(false);
       toast("No se pudo reproducir la canción", "error");
     },
-    [proxyRetryRef, toast],
+    [audioRef, loadingRef, proxyRetryRef, setIsPlaying, toast],
   );
 
   // Wrapper de toggleLike que también envía feedback
@@ -412,7 +418,7 @@ function AppInner() {
         toast("Error al buscar álbum", "error");
       }
     },
-    [tab, toast],
+    [tab, toast, setLyricsOpen],
   );
 
   /** Ir a artista desde una canción (buscar browseId vía API) */
@@ -443,7 +449,7 @@ function AppInner() {
         toast("Error al buscar artista", "error");
       }
     },
-    [tab, toast],
+    [tab, toast, setLyricsOpen],
   );
 
   const goBackFromDetail = useCallback(() => {
@@ -464,7 +470,7 @@ function AppInner() {
     playNext,
     playSong,
     setShuffleActive,
-    setLiked,
+    removeLike,
     setDownloads,
     setPlaylistPickerOpen,
     setPlaylistPickerSong,
@@ -542,14 +548,27 @@ function AppInner() {
 
   const handleCloseSettings = useCallback(() => setShowSettingsPanel(false), []);
 
-  const handleClearDownloads = useCallback(() => {
-    api.del("/downloads/all").catch(() => toast("Error al limpiar descargas", "error"));
+  // El crossfade de la barra y de Ajustes comparte estado y persiste en
+  // settings.crossfade (antes solo vivía en el hook y se perdía al reiniciar).
+  const handleCrossfadeDurationChange = useCallback(
+    (value) => {
+      setCrossfadeDuration(value);
+      updateSetting("crossfade", value);
+    },
+    [setCrossfadeDuration, updateSetting],
+  );
+
+  const handleClearDownloads = useCallback(async () => {
+    // Limpiar la UI solo si el backend confirma: si falla, no divergen.
+    const ok = await api.deleteDownloads(toast);
+    if (!ok) return;
     setDownloads([]);
     toast("Descargas eliminadas", "info");
   }, [toast, setDownloads]);
 
-  const handleClearHistory = useCallback(() => {
-    api.del("/history/all").catch(() => toast("Error al limpiar historial", "error"));
+  const handleClearHistory = useCallback(async () => {
+    const ok = await api.deleteHistory(toast);
+    if (!ok) return;
     setHistory([]);
   }, [toast, setHistory]);
 
@@ -766,7 +785,7 @@ function AppInner() {
               onCloseSettings={handleCloseSettings}
               neonColor={neonColor}
               crossfadeDuration={crossfadeDuration}
-              setCrossfadeDuration={setCrossfadeDuration}
+              setCrossfadeDuration={handleCrossfadeDurationChange}
               sleep={sleep}
               setSleep={setSleep}
               downloads={downloads}
@@ -855,6 +874,7 @@ function AppInner() {
         progressRef={progressRef}
         loggedSongRef={loggedSongRef}
         currentlyPlayingSongRef={currentlyPlayingSongRef}
+        loadingRef={loadingRef}
         setDuration={setDuration}
         setIsPlaying={setIsPlaying}
         handleSongEnded={handleSongEnded}
@@ -925,6 +945,7 @@ function AppInner() {
             onMoveDown={moveDown}
             onMoveInQueue={moveInQueue}
             streamCacheRef={streamCacheRef}
+            isPlaying={isPlaying}
             downloaded={downloadedIds.has(currentSong?.videoId)}
             topOffset={customTitleBar ? 32 : 0}
           />
@@ -965,7 +986,7 @@ function AppInner() {
               shuffleActive={shuffleActive}
               repeatMode={repeatMode}
               crossfadeDuration={crossfadeDuration}
-              onCrossfadeDuration={setCrossfadeDuration}
+              onCrossfadeDuration={handleCrossfadeDurationChange}
               progressRef={progressRef}
             />
           </div>

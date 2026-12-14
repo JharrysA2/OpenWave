@@ -345,6 +345,25 @@ class TestVideoProgressSse:
         assert "sin_video" in resp.text
         assert resp.text.count("data:") == 1
 
+    def test_sin_progreso_cierra_con_error_not_started(self, client, mocker):
+        """Un SSE sin preparación asociada no debe inventar downloading 0 %."""
+        mocker.patch.dict("routes.video_routes.video_progress", {}, clear=True)
+        resp = client.get("/video/progress/nunca_vid")
+        assert resp.status_code == 200
+        assert resp.text.count("data:") == 1
+        assert "not_started" in resp.text
+
+    def test_sse_no_se_comprime_con_gzip(self, client, mocker):
+        """GZipMiddleware retenía los frames SSE pequeños; identity lo evita."""
+        mocker.patch.dict(
+            "routes.video_routes.video_progress",
+            {"gz_vid": {"status": "done", "progress": 100}},
+            clear=True,
+        )
+        resp = client.get("/video/progress/gz_vid", headers={"Accept-Encoding": "gzip"})
+        assert resp.headers.get("content-encoding") == "identity"
+        assert "done" in resp.text
+
     def test_timeout_cierra_con_error(self, client, mocker):
         mocker.patch("routes.video_routes._SSE_MAX_SECONDS", 0.0)
         mocker.patch.dict(

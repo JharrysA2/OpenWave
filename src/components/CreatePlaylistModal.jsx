@@ -49,14 +49,14 @@ export function CreatePlaylistModal({ open, onClose, onCreated, toast }) {
   useEscClose(open, onClose);
 
   useEffect(() => {
-    if (open) {
-      setName("");
-      setSelectedColor(null);
-      setCoverPreview(null);
-      setCoverFile(null);
-      creatingRef.current = false;
-      setTimeout(() => inputRef.current?.focus(), 100);
-    }
+    if (!open) return undefined;
+    setName("");
+    setSelectedColor(null);
+    setCoverPreview(null);
+    setCoverFile(null);
+    creatingRef.current = false;
+    const focusTimer = setTimeout(() => inputRef.current?.focus(), 100);
+    return () => clearTimeout(focusTimer);
   }, [open]);
 
   const handleCoverSelect = useCallback(async () => {

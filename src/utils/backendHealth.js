@@ -83,8 +83,12 @@ const statusListeners = new Set();
 const reconnectListeners = new Set();
 
 let running = false;
+let heartbeatGen = 0;
 let heartbeatTimer = null;
 let heartbeatDelay = null;
+let checkPromise = null;
+// Visibilidad real de ventana Tauri (null = sin runtime Tauri → document).
+let externalHidden = null;
 /**
  * Inicio de la ventana de gracia del arranque (0 = fuera de arranque o sin
  * `startHeartbeat`, en cuyo caso cualquier fallo resuelve al instante como
@@ -97,7 +101,13 @@ let bootRetryTimer = null;
 // Suscripción
 
 function emit() {
-  for (const listener of statusListeners) listener(state);
+  for (const listener of statusListeners) {
+    try {
+      listener(state);
+    } catch (err) {
+      console.error("[backendHealth] listener falló:", err);
+    }
+  }
 }
 
 function patch(next, { silent = false } = {}) {
@@ -171,7 +181,13 @@ export function markOnline() {
 
   if (recovered) {
     rescheduleIfNeeded();
-    for (const listener of reconnectListeners) listener(state);
+    for (const listener of reconnectListeners) {
+      try {
+        listener(state);
+      } catch (err) {
+        console.error("[backendHealth] callback de reconexión falló:", err);
+      }
+    }
   }
 
   return recovered;
@@ -186,9 +202,18 @@ export function markOnline() {
  * @param {{ timeout?: number }} [options]
  * @returns {Promise<boolean>}
  */
-export async function checkHealth({ timeout = HEALTH_TIMEOUT_MS } = {}) {
-  if (state.checking) return state.online;
+export function checkHealth(options = {}) {
+  // Si ya hay uno en vuelo, todos los llamadores esperan al mismo resultado
+  // real (antes se devolvía el `online` optimista/obsoleto).
+  if (checkPromise) return checkPromise;
+  const p = runCheck(options).finally(() => {
+    if (checkPromise === p) checkPromise = null;
+  });
+  checkPromise = p;
+  return p;
+}
 
+async function runCheck({ timeout = HEALTH_TIMEOUT_MS } = {}) {
   patch({ checking: true });
 
   const controller = new AbortController();
@@ -233,14 +258,31 @@ export async function checkHealth({ timeout = HEALTH_TIMEOUT_MS } = {}) {
  */
 function scheduleBootRetry() {
   if (bootRetryTimer !== null || !running) return;
+  const gen = heartbeatGen;
   bootRetryTimer = setTimeout(() => {
     bootRetryTimer = null;
-    void checkHealth({ timeout: BOOT_TIMEOUT_MS });
+    if (!running || gen !== heartbeatGen) return;
+    void checkHealth({ timeout: BOOT_TIMEOUT_MS }).catch(() => {});
   }, BOOT_RETRY_INTERVAL_MS);
+}
+
+/**
+ * Actualiza la visibilidad real de la ventana desde Tauri. `null` vuelve al
+ * fallback de `document.visibilityState` (tests / sin runtime Tauri).
+ */
+export function setBackendHidden(hidden) {
+  const next = hidden === null || hidden === undefined ? null : Boolean(hidden);
+  if (next === externalHidden) return;
+  const wasHidden = isPageHidden();
+  externalHidden = next;
+  if (!running) return;
+  rescheduleIfNeeded();
+  if (wasHidden && !isPageHidden()) void checkHealth();
 }
 
 /** ¿La ventana está oculta (minimizada, cubierta o en otra pestaña)? */
 function isPageHidden() {
+  if (externalHidden !== null) return externalHidden;
   return typeof document !== "undefined" && document.visibilityState === "hidden";
 }
 
@@ -252,12 +294,19 @@ function nextInterval() {
 
 function schedule() {
   if (!running) return;
+  const gen = heartbeatGen;
   heartbeatDelay = nextInterval();
   heartbeatTimer = setTimeout(async () => {
     heartbeatTimer = null;
     heartbeatDelay = null;
-    await checkHealth();
-    schedule();
+    try {
+      await checkHealth();
+    } catch {
+      /* checkHealth nunca rechaza; red de seguridad */
+    }
+    // Si durante el await se paró/reinició el heartbeat, esta cadena vieja
+    // no debe crear otra en paralelo.
+    if (running && gen === heartbeatGen) schedule();
   }, heartbeatDelay);
 }
 
@@ -284,7 +333,7 @@ function rescheduleIfNeeded() {
 function handleVisibilityChange() {
   if (!running) return;
   rescheduleIfNeeded();
-  if (!isPageHidden()) void checkHealth();
+  if (!isPageHidden()) void checkHealth().catch(() => {});
 }
 
 /**
@@ -297,26 +346,28 @@ function handleVisibilityChange() {
 export function startHeartbeat() {
   if (running) return;
   running = true;
+  heartbeatGen += 1;
   bootStartedAt = Date.now();
   if (typeof document !== "undefined") {
     document.addEventListener("visibilitychange", handleVisibilityChange);
   }
-  void checkHealth({ timeout: BOOT_TIMEOUT_MS });
+  void checkHealth({ timeout: BOOT_TIMEOUT_MS }).catch(() => {});
   schedule();
 }
 
 /** Detiene el heartbeat y cancela el timer pendiente. */
 export function stopHeartbeat() {
   running = false;
+  heartbeatGen += 1;
   if (typeof document !== "undefined") {
     document.removeEventListener("visibilitychange", handleVisibilityChange);
   }
-  if (heartbeatTimer) {
+  if (heartbeatTimer !== null) {
     clearTimeout(heartbeatTimer);
     heartbeatTimer = null;
   }
   heartbeatDelay = null;
-  if (bootRetryTimer) {
+  if (bootRetryTimer !== null) {
     clearTimeout(bootRetryTimer);
     bootRetryTimer = null;
   }
@@ -335,6 +386,8 @@ export function getHeartbeatInterval() {
 /** Reinicia todo el store. Solo para tests. */
 export function __resetHealth() {
   stopHeartbeat();
+  externalHidden = null;
+  checkPromise = null;
   state = { ...INITIAL_STATE };
   bootStartedAt = 0;
   statusListeners.clear();

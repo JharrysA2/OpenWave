@@ -59,11 +59,20 @@ function useHomeFeed() {
 
   React.useEffect(() => {
     let alive = true;
+    const timers = new Set();
+    const wait = (ms) =>
+      new Promise((resolve) => {
+        const id = setTimeout(() => {
+          timers.delete(id);
+          resolve();
+        }, ms);
+        timers.add(id);
+      });
     const country = (navigator.language || "es").split("-")[1] || "GT";
     const load = async (key, path) => {
       for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
         if (attempt > 0) {
-          await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt - 1]));
+          await wait(RETRY_DELAYS_MS[attempt - 1]);
           if (!alive) return;
         }
         try {
@@ -88,6 +97,8 @@ function useHomeFeed() {
     });
     return () => {
       alive = false;
+      for (const id of timers) clearTimeout(id);
+      timers.clear();
     };
   }, []);
 

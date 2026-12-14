@@ -89,6 +89,57 @@ describe("useSearch - doSearch", () => {
     expect(result.current.results).toEqual([]);
     mockFetch.mockRestore();
   });
+
+  it("ignora la respuesta lenta de una búsqueda anterior", async () => {
+    let resolveVieja;
+    const vieja = new Promise((r) => {
+      resolveVieja = r;
+    });
+    const mockFetch = vi.spyOn(globalThis, "fetch").mockImplementation((url) => {
+      if (String(url).includes("q=vieja")) return vieja;
+      return mockApiResponse({ results: [{ videoId: "nueva", title: "Nueva" }] });
+    });
+    const { result } = renderHook(() => useSearch());
+    let pVieja;
+    act(() => {
+      pVieja = result.current.doSearch("vieja");
+    });
+    await act(async () => {
+      await result.current.doSearch("nueva");
+    });
+    expect(result.current.results[0].videoId).toBe("nueva");
+
+    await act(async () => {
+      resolveVieja(mockApiResponse({ results: [{ videoId: "vieja", title: "Vieja" }] }));
+      await pVieja;
+    });
+    expect(result.current.results[0].videoId).toBe("nueva");
+    expect(result.current.searchLoading).toBe(false);
+    mockFetch.mockRestore();
+  });
+
+  it("vaciar el buscador invalida una búsqueda en vuelo", async () => {
+    let resolvePendiente;
+    const pendiente = new Promise((r) => {
+      resolvePendiente = r;
+    });
+    const mockFetch = vi.spyOn(globalThis, "fetch").mockReturnValue(pendiente);
+    const { result } = renderHook(() => useSearch());
+    let p;
+    act(() => {
+      p = result.current.doSearch("pendiente");
+    });
+    act(() => result.current.handleSearchChange(""));
+    expect(result.current.searchLoading).toBe(false);
+
+    await act(async () => {
+      resolvePendiente(mockApiResponse({ results: [{ videoId: "tarde" }] }));
+      await p;
+    });
+    expect(result.current.results).toEqual([]);
+    expect(result.current.searchLoading).toBe(false);
+    mockFetch.mockRestore();
+  });
 });
 
 describe("useSearch - doSearchVideos", () => {

@@ -59,6 +59,8 @@ export function useLibrary() {
   // Refs espejo para que toggleLike no dependa de closures obsoletas
   const likedRef = useRef(liked);
   const likedMetaRef = useRef(likedMeta);
+  // Token de carga: un refresco viejo no puede pisar al más reciente.
+  const loadReqRef = useRef(0);
   useEffect(() => {
     likedRef.current = liked;
   }, [liked]);
@@ -70,6 +72,7 @@ export function useLibrary() {
   //    `silent` = refresco en caliente (reconexión): NO vuelve a "loading"
   //    para no vaciar la UI con skeletons mientras ya hay datos.
   const loadLibrary = useCallback(async (silent = false) => {
+    const req = ++loadReqRef.current;
     if (!silent) {
       setStatus("loading");
       setError(null);
@@ -80,6 +83,7 @@ export function useLibrary() {
       api.fetchDownloads(),
       api.fetchHistory(),
     ]);
+    if (req !== loadReqRef.current) return;
     const [playlistsR, downloadsR, historyR] = settled;
 
     const freshPlaylists = playlistsR.status === "fulfilled" ? playlistsR.value : [];
@@ -158,6 +162,30 @@ export function useLibrary() {
     writeJson(LIKED_META_KEY, meta);
   }, []);
 
+  /**
+   * Quitar de «Me gusta» de forma idempotente (si no estaba, no lo añade):
+   * persiste tanto los ids como los metadatos, igual que toggleLike.
+   */
+  const removeLike = useCallback((videoId) => {
+    if (!videoId) return false;
+    const had = likedRef.current.has(videoId);
+    if (had) {
+      const next = new Set(likedRef.current);
+      next.delete(videoId);
+      likedRef.current = next;
+      setLiked(next);
+      writeJson(LIKED_KEY, [...next]);
+    }
+    if (Object.prototype.hasOwnProperty.call(likedMetaRef.current, videoId)) {
+      const meta = { ...likedMetaRef.current };
+      delete meta[videoId];
+      likedMetaRef.current = meta;
+      setLikedMeta(meta);
+      writeJson(LIKED_META_KEY, meta);
+    }
+    return had;
+  }, []);
+
   // Función para refrescar playlists desde cualquier componente
   const refreshPlaylists = useCallback(async () => {
     try {
@@ -192,6 +220,7 @@ export function useLibrary() {
     playlists,
     setPlaylists,
     toggleLike,
+    removeLike,
     mostPlayed,
     refreshPlaylists,
     /** "loading" | "ready" | "error" — estado de la carga inicial/refresco */

@@ -7,6 +7,7 @@ export function AudioElements({
   progressRef,
   loggedSongRef,
   currentlyPlayingSongRef,
+  loadingRef,
   setDuration,
   setIsPlaying,
   handleSongEnded,
@@ -18,6 +19,9 @@ export function AudioElements({
     hidden: true,
     onTimeUpdate: (e) => {
       if (e.target !== audioRef.current) return;
+      // Mientras playSong carga otra canción, los eventos del audio anterior
+      // no deben actualizar el reloj ni registrar la canción nueva.
+      if (loadingRef?.current) return;
       progressRef.current = e.target.currentTime;
       const song30 = currentlyPlayingSongRef.current;
       // Ajuste «Pausar historial de escuchas»: con él activo NO se registra
@@ -44,9 +48,16 @@ export function AudioElements({
       if (e.target === audioRef.current) setIsPlaying?.(true);
     },
     onPause: (e) => {
-      if (e.target === audioRef.current) setIsPlaying?.(false);
+      if (e.target !== audioRef.current) return;
+      if (loadingRef?.current) return; // pausa interna al cambiar de canción
+      setIsPlaying?.(false);
     },
-    onEnded: handleSongEnded,
+    onEnded: (e) => {
+      // Solo el audio actual decide el fin de canción: el siguiente del
+      // crossfade puede terminar/limpiarse sin disparar un salto doble.
+      if (e.target !== audioRef.current || loadingRef?.current) return;
+      handleSongEnded?.();
+    },
     onDurationChange: (e) => {
       // Fix barra de progreso en crossfade: SOLO el audio ACTUAL puede
       //    cambiar la duración visible. Sin este guard, la metadata del
@@ -56,8 +67,10 @@ export function AudioElements({
       //    (posición/total inconsistentes hasta que termina el swap).
       //    También bloquea el NaN/0 que dispara el audio saliente cuando
       //    performCrossfade le hace src="".
-      if (e.target !== audioRef.current) return;
-      if (e.target.duration) setDuration(e.target.duration);
+      if (e.target !== audioRef.current || loadingRef?.current) return;
+      if (Number.isFinite(e.target.duration) && e.target.duration > 0) {
+        setDuration(e.target.duration);
+      }
     },
     onError: handleAudioError,
   };

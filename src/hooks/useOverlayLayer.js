@@ -9,12 +9,20 @@ let openOverlays = 0;
 const listeners = new Set();
 
 function notify() {
-  for (const listener of listeners) listener();
+  for (const listener of [...listeners]) {
+    try {
+      listener();
+    } catch (err) {
+      console.error("[overlay] listener falló:", err);
+    }
+  }
 }
 
 function subscribe(listener) {
   listeners.add(listener);
-  return () => listeners.delete(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
 // Exportado como respaldo de useEscBack (hooks/useEscape.js): una capa que
@@ -46,17 +54,19 @@ export function useOverlayLayer(active = true) {
   useEffect(() => {
     if (!active) return undefined;
 
+    const wasOpen = openOverlays > 0;
     openOverlays += 1;
     document.documentElement.classList.add("overlay-open");
-    notify();
+    if (!wasOpen) notify();
 
     return () => {
       openOverlays -= 1;
-      if (openOverlays <= 0) {
+      const stillOpen = openOverlays > 0;
+      if (!stillOpen) {
         openOverlays = 0;
         document.documentElement.classList.remove("overlay-open");
       }
-      notify();
+      if (!stillOpen) notify();
     };
   }, [active]);
 }

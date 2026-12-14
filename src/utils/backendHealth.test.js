@@ -8,6 +8,7 @@ import {
   __expireBootGrace,
   __resetHealth,
   checkHealth,
+  setBackendHidden,
   getHealthState,
   getHeartbeatInterval,
   isHeartbeatRunning,
@@ -334,6 +335,22 @@ describe("backendHealth — heartbeat", () => {
 
     await vi.advanceTimersByTimeAsync(ONLINE_INTERVAL_MS);
     expect(fetchMock).toHaveBeenCalledTimes(2); // + un latido del intervalo
+  });
+
+  it("setBackendHidden usa la visibilidad real de Tauri y despierta al volver", async () => {
+    vi.useFakeTimers();
+    fetchMock.mockResolvedValue(okJson());
+    startHeartbeat();
+    await vi.advanceTimersByTimeAsync(0);
+    const calls = fetchMock.mock.calls.length;
+
+    setBackendHidden(true);
+    expect(getHeartbeatInterval()).toBe(HIDDEN_ONLINE_INTERVAL_MS);
+
+    setBackendHidden(false);
+    expect(getHeartbeatInterval()).toBe(ONLINE_INTERVAL_MS);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(calls);
   });
 
   it("el primer chequeo usa el timeout corto de arranque (BOOT_TIMEOUT_MS)", async () => {

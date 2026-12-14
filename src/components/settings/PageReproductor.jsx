@@ -21,6 +21,9 @@ export function PageReproductor({
   const { t, settings, updateSetting } = useSettings();
   const accent = neonColor || "#a78bfa";
   const [localCf, setLocalCf] = useState(crossfadeDuration);
+  useEffect(() => {
+    setLocalCf(crossfadeDuration);
+  }, [crossfadeDuration]);
 
   // Temporizador de apagado
   // `sleep` vive en App ({ at, minutes }) → sigue corriendo aunque esta

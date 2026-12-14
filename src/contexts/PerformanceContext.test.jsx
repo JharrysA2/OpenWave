@@ -1,5 +1,5 @@
 import React from "react";
-import { render, act } from "@testing-library/react";
+import { render, act, waitFor } from "@testing-library/react";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -19,6 +19,7 @@ vi.mock("../utils/softwareRenderer", () => ({ isSoftwareRenderer: () => mockSoft
 // WebView2 NO reporta por document.visibilityState (verificado en vivo).
 const tauri = vi.hoisted(() => ({
   minimized: false,
+  visible: true,
   isMinCalls: 0,
   resizeHandlers: [],
   focusHandlers: [],
@@ -29,6 +30,7 @@ vi.mock("@tauri-apps/api/window", () => ({
       tauri.isMinCalls += 1;
       return tauri.minimized;
     },
+    isVisible: async () => tauri.visible,
     onResized: async (h) => {
       tauri.resizeHandlers.push(h);
       return () => {};
@@ -46,6 +48,7 @@ const fireTauri = (kind) =>
 
 beforeEach(() => {
   tauri.minimized = false;
+  tauri.visible = true;
   tauri.isMinCalls = 0;
   tauri.resizeHandlers.length = 0;
   tauri.focusHandlers.length = 0;
@@ -276,6 +279,9 @@ describe("app-hidden → app-sleep — ciclo de congelado por visibilidad", () =
         configurable: true,
         get: () => value,
       });
+      // En Tauri documento oculto = ventana oculta; la ventana visible con
+      // documento hidden (WebKitGTK obsoleto) tiene su propio describe.
+      tauri.visible = value !== "hidden";
       document.dispatchEvent(new Event("visibilitychange"));
     });
   };
@@ -372,6 +378,52 @@ function PerfProbe() {
     <div data-testid="perf-probe" data-visible={String(visible)} data-sleeping={String(sleeping)} />
   );
 }
+
+describe("WebKitGTK/Hyprland — documento hidden pero ventana Tauri visible", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    mockSoftware.mockReturnValue(true);
+  });
+
+  afterEach(() => {
+    delete document.visibilityState;
+    vi.useRealTimers();
+  });
+
+  it("no se queda en app-hidden si la ventana sigue visible", async () => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
+    });
+    tauri.visible = true;
+
+    renderProvider();
+
+    await waitFor(() => expect(classes()).not.toContain("app-hidden"));
+    expect(classes()).not.toContain("app-sleep");
+  });
+
+  it("el watchdog despierta aunque el documento siga hidden", async () => {
+    vi.useFakeTimers();
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
+    });
+    tauri.visible = false;
+
+    renderProvider();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(classes()).toContain("app-hidden");
+
+    tauri.visible = true;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1100);
+    });
+    expect(classes()).not.toContain("app-hidden");
+  });
+});
 
 describe("app-hidden — reglas CSS de index.html (presupuesto §4)", () => {
   it("con la ventana OCULTA apaga backdrop-filter/filtro/sombras de todo", () => {

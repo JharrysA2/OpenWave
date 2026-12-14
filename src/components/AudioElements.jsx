@@ -8,6 +8,7 @@ export function AudioElements({
   loggedSongRef,
   currentlyPlayingSongRef,
   setDuration,
+  setIsPlaying,
   handleSongEnded,
   handleAudioError,
   pauseHistory = false,
@@ -31,6 +32,19 @@ export function AudioElements({
         loggedSongRef.current = song30.videoId;
         api.logHistory(song30, toast);
       }
+    },
+    // El estado de reproducción lo manda el elemento REAL, no solo las
+    // llamadas de usePlayer: si un play() queda pendiente mientras la
+    // ventana está oculta (o el navegador lo reanuda solo), la barra y el
+    // botón se quedaban en pausa aunque la canción sonara.
+    onPlay: (e) => {
+      if (e.target === audioRef.current) setIsPlaying?.(true);
+    },
+    onPlaying: (e) => {
+      if (e.target === audioRef.current) setIsPlaying?.(true);
+    },
+    onPause: (e) => {
+      if (e.target === audioRef.current) setIsPlaying?.(false);
     },
     onEnded: handleSongEnded,
     onDurationChange: (e) => {

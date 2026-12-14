@@ -1943,6 +1943,75 @@ describe("LyricsView — vídeo de fondo", () => {
     expect(play).toHaveBeenCalled();
   });
 
+  it("al despertar del sueño profundo el vídeo se remonta y reanuda con el audio", async () => {
+    vi.useFakeTimers();
+    conAjuste();
+    localStorage.setItem(
+      SW_SETTINGS_KEY,
+      JSON.stringify({ perfMode: "balanced", perfModeMigrated: true, lyricsVideoBg: true }),
+    );
+    mockApiGet.mockImplementation((path) => {
+      if (path.startsWith("/lyrics/")) return Promise.resolve({ lyrics: null });
+      if (path.startsWith("/queue/")) return Promise.resolve({ tracks: [] });
+      if (path.startsWith("/video/status/")) return Promise.resolve({ prepared: true });
+      return Promise.resolve({});
+    });
+    const play = vi.spyOn(window.HTMLMediaElement.prototype, "play").mockResolvedValue();
+    const audio = Object.assign(new EventTarget(), {
+      currentTime: 12,
+      paused: false,
+      ended: false,
+      readyState: 4,
+    });
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
+    });
+    render(
+      <SettingsProvider>
+        <PerformanceProvider>
+          <LyricsView
+            {...defaultProps}
+            progressRef={{ current: 12 }}
+            audioRef={{ current: audio }}
+          />
+        </PerformanceProvider>
+      </SettingsProvider>,
+    );
+
+    try {
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId("lyrics-video")).toBeInTheDocument();
+
+      // 15 s oculta → sueño profundo: el vídeo se desmonta.
+      act(() => {
+        vi.advanceTimersByTime(15000);
+      });
+      expect(screen.queryByTestId("lyrics-video")).not.toBeInTheDocument();
+
+      // Volver a la ventana: se remonta y el efecto se reengancha para
+      // reanudarlo con el audio (antes quedaba en pausa en 0).
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => "visible",
+      });
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId("lyrics-video")).toBeInTheDocument();
+      expect(play).toHaveBeenCalled();
+    } finally {
+      play.mockRestore();
+      delete document.visibilityState;
+      vi.useRealTimers();
+    }
+  });
+
   it("el clip llena el área de letras con zoom, sea cual sea su aspecto", async () => {
     preparado();
     renderLyrics();

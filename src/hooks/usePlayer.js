@@ -150,6 +150,9 @@ export function usePlayer(
   const queueRecsPendingRef = useRef(null); // clave videoId|limit|max en vuelo
   const queueRecsPromiseRef = useRef(null); // promesa de esa petición
   const fetchSongIdRef = useRef(null); // Para ignorar respuestas API de canciones anteriores
+  // Token por playSong: si se elige otra canción mientras la anterior carga,
+  // los callbacks del playSong viejo no pueden pisar el src/estado del nuevo.
+  const playReqRef = useRef(0);
 
   // Pre-cache: stream URLs, lyrics, thumbnails de las siguientes canciones
   const streamCacheRef = useRef({});
@@ -635,6 +638,14 @@ export function usePlayer(
         }
         const audio = audioRef.current;
         if (audio) {
+          // Cualquier playSong en vuelo queda cancelado: un play posterior
+          // no debe arrancar la carga tras una pausa ni pisar este toggle.
+          const req = ++playReqRef.current;
+          const fallo = () => {
+            if (playReqRef.current === req && audioRef.current === audio) setIsPlaying(false);
+          };
+          crossfadePendingRef.current = false;
+          setStreamLoading(false);
           if (audio.ended) {
             // La canción acaba de TERMINAR (onEnded de repeat-one, final
             //    de cola de 1 canción con repeat-all, o clic justo tras el
@@ -645,7 +656,7 @@ export function usePlayer(
             cancelCrossfade();
             audio.currentTime = 0;
             progressRef.current = 0;
-            audio.play().catch(() => setIsPlaying(false));
+            audio.play().catch(fallo);
             setIsPlaying(true);
           } else if (isPlaying) {
             // Si había un crossfade en curso, cancelarlo también aquí
@@ -653,7 +664,7 @@ export function usePlayer(
             audio.pause();
             setIsPlaying(false);
           } else {
-            audio.play().catch(() => setIsPlaying(false));
+            audio.play().catch(fallo);
             setIsPlaying(true);
           }
         }
@@ -663,6 +674,8 @@ export function usePlayer(
       // CORRECCIÓN B3: cancelar crossfade activo ANTES de reproducir.
       //    crossfadePendingRef se setea aquí para que si el progress-monitoring
       //    intenta iniciar un crossfade durante este playSong, se aborte.
+      const reqId = ++playReqRef.current;
+      const vigente = () => playReqRef.current === reqId;
       cancelCrossfade();
 
       // Marca de que playSong está en ejecución — usada por performCrossfade
@@ -753,7 +766,7 @@ export function usePlayer(
         // Si mientras esperábamos entró otra canción, este playSong quedó
         // cancelado: los flags (crossfade/streamLoading) ya los gestiona el
         // playSong nuevo, así que salimos sin tocar nada.
-        if (fetchSongIdRef.current !== song.videoId) return;
+        if (!vigente() || fetchSongIdRef.current !== song.videoId) return;
       }
 
       // REPRODUCCIÓN DE AUDIO
@@ -779,6 +792,7 @@ export function usePlayer(
             } else if (attempt === 0) {
               d = await api.get(`/stream-url/${song.videoId}?quality=${qualityRef.current}`);
             }
+            if (!vigente()) return;
             if (!d?.url && attempt === 0) throw new Error("No stream URL");
           }
 
@@ -790,6 +804,7 @@ export function usePlayer(
           // Actualizar duración con la del stream si es más precisa
           if (d?.duration) setDuration(song.duration || d.duration);
 
+          if (!vigente()) return;
           const currentAudio = audioRef.current;
           if (!currentAudio) {
             crossfadePendingRef.current = false;
@@ -807,11 +822,15 @@ export function usePlayer(
           // función ni revienta los memos de MainRouter/LyricLine.
           currentAudio.volume = volumeRef.current;
           await currentAudio.play();
+          if (!vigente()) return;
           currentAudio.volume = volumeRef.current;
 
           // Si llegamos aquí, la reproducción fue exitosa
           break;
         } catch (e) {
+          // Un playSong viejo abortado por otra canción no reintenta con el
+          // proxy ni marca en pausa la canción que sí está sonando.
+          if (!vigente()) return;
           if (attempt === 0) {
             // Primer intento falló → reintentar con proxy
             console.warn("Direct playback failed, retrying with proxy:", e?.message);
@@ -832,14 +851,14 @@ export function usePlayer(
             toast?.("No se pudo reproducir la canción", "error");
           }
         } finally {
-          setStreamLoading(false);
+          if (vigente()) setStreamLoading(false);
         }
       }
 
       // FIN del playSong — desmarcar pending. crossfadePendingRef se
       //    usa en performCrossfade para evitar iniciar un crossfade mientras
       //    playSong está configurando el audio (race window B3).
-      crossfadePendingRef.current = false;
+      if (vigente()) crossfadePendingRef.current = false;
     },
     [
       normalizeThumbnails,
@@ -861,12 +880,22 @@ export function usePlayer(
       //    nextAudio seguiría sonando después de la pausa — la música
       //    continuaría pese a que el usuario pausó.
       cancelCrossfade();
+      // Pausar mientras la canción aún carga cancela ese arranque: si no,
+      // playSong terminaría de cargar y sonaría con la UI en pausa.
+      playReqRef.current += 1;
+      crossfadePendingRef.current = false;
+      setStreamLoading(false);
       audio.pause();
       setIsPlaying(false);
     } else {
       // Si play() rechaza (src muerto), la UI NO debe quedarse «sonando»:
       // se revierte a pausado. El aviso lo emite handleAudioError en App.
-      audio.play().catch(() => setIsPlaying(false));
+      const req = ++playReqRef.current;
+      audio.play().catch(() => {
+        if (playReqRef.current === req && audioRef.current === audio) {
+          setIsPlaying(false);
+        }
+      });
       setIsPlaying(true);
     }
   }, [isPlaying, currentSong]);

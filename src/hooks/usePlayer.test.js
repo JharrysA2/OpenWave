@@ -968,6 +968,121 @@ describe("usePlayer", () => {
     expect(audio.play).toHaveBeenCalledTimes(1);
   });
 
+  /** Respuesta JSON válida para api.get en los tests de carrera de playSong. */
+  function jsonResponse(data) {
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      headers: {
+        get: (h) => (String(h).toLowerCase() === "content-type" ? "application/json" : null),
+      },
+      json: () => Promise.resolve(data),
+      text: () => Promise.resolve(JSON.stringify(data)),
+    });
+  }
+
+  it("playSong viejo no pisa ni pausa a la canción nueva cuando llega tarde", async () => {
+    let resolveSlow;
+    const slowStream = new Promise((r) => {
+      resolveSlow = r;
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((url) => {
+      const u = String(url);
+      if (u.includes("/stream-url/slow")) {
+        return slowStream.then(() =>
+          jsonResponse({ url: "https://stream.example.com/slow.mp4", headers: {}, duration: 200 }),
+        );
+      }
+      if (u.includes("/stream-url/fast")) {
+        return jsonResponse({
+          url: "https://stream.example.com/fast.mp4",
+          headers: {},
+          duration: 200,
+        });
+      }
+      if (u.includes("/stream/play/")) return jsonResponse({});
+      if (u.includes("/queue/")) return jsonResponse({ tracks: [] });
+      return jsonResponse({});
+    });
+    const { result } = renderHook(() => usePlayer());
+    const audio = createMockAudio(200);
+    result.current.audioRef.current = audio;
+    const slowSong = { videoId: "slow", title: "Lenta" };
+    const fastSong = { videoId: "fast", title: "Nueva" };
+
+    let pendingSlow;
+    act(() => {
+      pendingSlow = result.current.playSong(slowSong);
+    });
+    await waitFor(() => expect(result.current.currentSong?.videoId).toBe("slow"));
+
+    await act(async () => {
+      await result.current.playSong(fastSong);
+    });
+    expect(result.current.currentSong?.videoId).toBe("fast");
+    expect(audio.src).toContain("fast");
+    expect(audio.play).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveSlow();
+      await pendingSlow;
+    });
+
+    expect(result.current.currentSong?.videoId).toBe("fast");
+    expect(audio.src).toContain("fast");
+    expect(audio.play).toHaveBeenCalledTimes(1);
+    expect(result.current.isPlaying).toBe(true);
+    expect(result.current.streamLoading).toBe(false);
+    fetchSpy.mockRestore();
+  });
+
+  it("pausar mientras carga cancela el playSong pendiente", async () => {
+    let resolveSlow;
+    const slowStream = new Promise((r) => {
+      resolveSlow = r;
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((url) => {
+      const u = String(url);
+      if (u.includes("/stream-url/pausedload")) {
+        return slowStream.then(() =>
+          jsonResponse({
+            url: "https://stream.example.com/pausedload.mp4",
+            headers: {},
+            duration: 200,
+          }),
+        );
+      }
+      if (u.includes("/queue/")) return jsonResponse({ tracks: [] });
+      return jsonResponse({});
+    });
+    const { result } = renderHook(() => usePlayer());
+    const audio = createMockAudio(200);
+    result.current.audioRef.current = audio;
+
+    let pending;
+    act(() => {
+      pending = result.current.playSong({ videoId: "pausedload", title: "Lenta" });
+    });
+    await waitFor(() => expect(result.current.currentSong?.videoId).toBe("pausedload"));
+
+    await act(async () => {
+      result.current.togglePlay();
+    });
+    expect(result.current.isPlaying).toBe(false);
+    expect(result.current.streamLoading).toBe(false);
+
+    await act(async () => {
+      resolveSlow();
+      await pending;
+    });
+
+    expect(audio.src).not.toContain("stream.example.com");
+    expect(audio.play).not.toHaveBeenCalled();
+    expect(result.current.isPlaying).toBe(false);
+    expect(result.current.streamLoading).toBe(false);
+    fetchSpy.mockRestore();
+  });
+
   it("handleSongEnded should ignore the event while a crossfade is active", async () => {
     // crossfadeDuration = 10s → el fade sigue en curso al llamar handleSongEnded.
     const mockFetch = mockStreamFetch();

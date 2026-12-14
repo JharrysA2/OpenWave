@@ -19,18 +19,36 @@ export async function isWindowMinimized() {
 }
 
 /**
+ * ¿La ventana de Tauri sigue visible? En WebKitGTK/Hyprland el documento
+ * puede quedarse en `visibilityState = "hidden"` al volver de otro workspace
+ * (o al restaurar), y entonces la app se quedaba con `app-hidden`/`app-sleep`
+ * clavados: el audio seguía pero la barra, las letras y el vídeo no se
+ * repintaban. La ventana de Tauri es la fuente autoritativa.
+ *
+ * `null` = no hay runtime Tauri (tests, web): se usa document.visibilityState.
+ */
+export async function isWindowVisible() {
+  try {
+    return !!(await getCurrentWindow().isVisible());
+  } catch {
+    return null;
+  }
+}
+
+/**
  * useVisibility - detecta si la ventana está realmente OCULTA
  * (minimizada o con el documento hidden). NO depende del FOCO: con
  * ventanas divididas la app puede perder el foco pero seguir visible, y en
  * ese caso NADA se congela (blur, animaciones y karaoke siguen vivos).
  *
- *   visible = document.visibilityState !== "hidden"  &&  !IsIconic(window)
+ *   visible = ventana Tauri visible (isVisible) && !IsIconic(window)
+ * (sin runtime Tauri — tests/web — manda document.visibilityState)
  *
  * El foco solo dispara una RECONSULTA de IsIconic, no decide nada:
  * blur con la ventana no minimizada → sigue visible.
  *
  * Señales que reconcilian el estado:
- *   - `visibilitychange` (documento oculto: congelado síncrono, sin IPC)
+ *   - `visibilitychange` (congelado síncrono; luego Tauri confirma)
  *   - `blur`/`focus` del window (DOM): el minimizado pierde foco siempre
  *   - `onResized` de Tauri (tao emite Resized en el WM_SIZE tanto del
  *     minimize como del restore → única señal que llega al restaurar
@@ -64,21 +82,16 @@ export function useVisibility() {
     const seq = ++seqRef.current;
     const docVisible = typeof document === "undefined" || document.visibilityState !== "hidden";
 
-    if (!docVisible) {
-      // Documento oculto: congelado YA y sin IPC (la música no depende de esto).
-      setVisible(false);
-      return;
-    }
+    // Congelado inmediato con el último estado conocido; la consulta a Tauri
+    // de abajo puede despertar aunque el documento siga "hidden" (WebKitGTK
+    // lo deja así al volver de otro workspace y la app quedaba clavada).
+    setVisible(docVisible ? !minimizedRef.current : false);
 
-    // Documento visible: paso síncrono con el último estado conocido…
-    setVisible(!minimizedRef.current);
-    // …y consulta autoritativa a Win32 (IsIconic) — WebView2 no reporta
-    // hidden al minimizar, ver nota en isWindowMinimized().
-    isWindowMinimized().then((min) => {
+    Promise.all([isWindowMinimized(), isWindowVisible()]).then(([min, winVisible]) => {
       if (seq !== seqRef.current) return; // otra reconciliación más reciente manda
       minimizedRef.current = min;
-      const nowVisible =
-        typeof document === "undefined" || (document.visibilityState !== "hidden" && !min);
+      // En Tauri manda la ventana real; sin Tauri (null) manda el documento.
+      const nowVisible = winVisible === null ? docVisible && !min : Boolean(winVisible && !min);
       setVisible(nowVisible);
     });
   }, []);
@@ -128,16 +141,13 @@ export function useVisibility() {
   }, [reconcile]);
 
   // Watchdog de despertar
-  // Mientras la app esté CONGELADA (visible=false con el documento a la
-  // vista — WebView2 nunca reporta hidden), consulta IsIconic cada segundo:
-  // si la señal de restauración no llega (o llega tarde), el despertar pasa
-  // en ≤1 s igualmente. Con la app viva no existe (visible=true → sin
-  // efecto), así que ni un timer ni un IPC sobran.
+  // Mientras la app esté CONGELADA consulta a Tauri cada segundo. Antes se
+  // omitía con document.visibilityState === "hidden", pero en WebKitGTK el
+  // documento puede quedarse hidden al volver de otro workspace y la app
+  // nunca despertaba (barra, letras y vídeo parados; el audio seguía). En
+  // Tauri manda la ventana real; sin Tauri el documento sigue decidiendo.
   useEffect(() => {
     if (visible) return undefined;
-    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
-      return undefined; // oculto de verdad: visibilitychange manda, sin IPC
-    }
     const wd = setInterval(() => reconcile(), 1000);
     return () => clearInterval(wd);
   }, [visible, reconcile]);

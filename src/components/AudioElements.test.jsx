@@ -17,6 +17,7 @@ function setup({ pauseHistory = false } = {}) {
   const loggedSongRef = { current: null };
   const currentlyPlayingSongRef = { current: SONG };
   const setDuration = vi.fn();
+  const setIsPlaying = vi.fn();
   const toast = vi.fn();
 
   const utils = render(
@@ -27,6 +28,7 @@ function setup({ pauseHistory = false } = {}) {
       loggedSongRef={loggedSongRef}
       currentlyPlayingSongRef={currentlyPlayingSongRef}
       setDuration={setDuration}
+      setIsPlaying={setIsPlaying}
       handleSongEnded={() => {}}
       handleAudioError={() => {}}
       pauseHistory={pauseHistory}
@@ -34,7 +36,7 @@ function setup({ pauseHistory = false } = {}) {
     />,
   );
 
-  return { utils, audioRef, nextAudioRef, progressRef, loggedSongRef, setDuration };
+  return { utils, audioRef, nextAudioRef, progressRef, loggedSongRef, setDuration, setIsPlaying };
 }
 
 function setTime(audio, seconds) {
@@ -89,5 +91,21 @@ describe("AudioElements", () => {
     fireEvent.timeUpdate(audioRef.current);
 
     expect(progressRef.current).toBe(12.5);
+  });
+
+  it("sincroniza isPlaying con los eventos reales del audio actual", () => {
+    const { audioRef, nextAudioRef, setIsPlaying } = setup();
+
+    fireEvent.playing(audioRef.current);
+    expect(setIsPlaying).toHaveBeenLastCalledWith(true);
+
+    fireEvent.pause(audioRef.current);
+    expect(setIsPlaying).toHaveBeenLastCalledWith(false);
+
+    // El audio entrante de un crossfade no puede pisar el estado del actual.
+    setIsPlaying.mockClear();
+    fireEvent.playing(nextAudioRef.current);
+    fireEvent.pause(nextAudioRef.current);
+    expect(setIsPlaying).not.toHaveBeenCalled();
   });
 });

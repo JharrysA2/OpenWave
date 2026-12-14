@@ -111,6 +111,7 @@ function AppInner() {
     queueIndex,
     setQueueIndex,
     isPlaying,
+    setIsPlaying,
     streamLoading,
     duration,
     setDuration,
@@ -855,6 +856,7 @@ function AppInner() {
         loggedSongRef={loggedSongRef}
         currentlyPlayingSongRef={currentlyPlayingSongRef}
         setDuration={setDuration}
+        setIsPlaying={setIsPlaying}
         handleSongEnded={handleSongEnded}
         handleAudioError={handleAudioError}
         pauseHistory={settings.pauseHistory ?? false}

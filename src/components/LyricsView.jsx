@@ -1747,7 +1747,7 @@ export function LyricsView({
   // y va siempre mudo. Solo se comparan los dos relojes, por eventos: un rAF
   // encadenado pedía fotograma con el clip parado o la ventana oculta.
   useEffect(() => {
-    if (!open || !isVideoReady(videoState)) return undefined;
+    if (!open || sleeping || solidOn || !isVideoReady(videoState)) return undefined;
     const video = videoRef.current;
     const audio = audioRef?.current;
     if (!video) return undefined;
@@ -1845,7 +1845,10 @@ export function LyricsView({
       eventosVideo.forEach((ev) => video.removeEventListener(ev, aplicar));
       if (esperandoMetadata) video.removeEventListener("loadedmetadata", aplicar);
     };
-  }, [open, videoState, audioRef, visible, overlayOpen, showCinemaStage]);
+    // `sleeping` y `solidOn` deciden si el <video> llega a montarse: al
+    // despertar del sueño profundo el elemento se remonta y este efecto debe
+    // volver a engancharse para reanudarlo (si no, quedaba en pausa en 0).
+  }, [open, videoState, audioRef, visible, overlayOpen, showCinemaStage, sleeping, solidOn]);
 
   // Búsqueda de letras
   const [searchResults, setSearchResults] = useState(null);

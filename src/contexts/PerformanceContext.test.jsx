@@ -17,6 +17,9 @@ vi.mock("../utils/softwareRenderer", () => ({ isSoftwareRenderer: () => mockSoft
 // onResized/onFocusChanged. Sin este mock, el módulo real lanza en jsdom y
 // minimized resolvería siempre false → imposible simular «minimizar», que
 // WebView2 NO reporta por document.visibilityState (verificado en vivo).
+const invokeMock = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
+
 const tauri = vi.hoisted(() => ({
   minimized: false,
   visible: true,
@@ -52,6 +55,7 @@ beforeEach(() => {
   tauri.isMinCalls = 0;
   tauri.resizeHandlers.length = 0;
   tauri.focusHandlers.length = 0;
+  invokeMock.mockClear();
 });
 
 function renderProvider() {
@@ -422,6 +426,55 @@ describe("WebKitGTK/Hyprland — documento hidden pero ventana Tauri visible", (
       await vi.advanceTimersByTimeAsync(1100);
     });
     expect(classes()).not.toContain("app-hidden");
+  });
+
+  it("reactiva el WebView si la ventana está visible pero el documento sigue hidden", async () => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
+    });
+    tauri.visible = true;
+
+    renderProvider();
+
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("reactivar_webview"));
+  });
+
+  it("no reactiva el WebView mientras la ventana está oculta", async () => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
+    });
+    tauri.visible = false;
+
+    renderProvider();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("al volver a la ventana visible con el documento aún hidden pide reactivar", async () => {
+    vi.useFakeTimers();
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
+    });
+    tauri.visible = false;
+
+    renderProvider();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(invokeMock).not.toHaveBeenCalled();
+
+    tauri.visible = true;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1100);
+    });
+    expect(invokeMock).toHaveBeenCalledWith("reactivar_webview");
   });
 });
 

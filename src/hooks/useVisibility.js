@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { setBackendHidden } from "../utils/backendHealth";
+
+/** Evita ráfagas de reactivación mientras WebKit confirma el cambio. */
+const REACTIVACION_MIN_MS = 1500;
 
 /**
  * ¿Está la ventana minimizada (Win32 IsIconic) vía IPC de Tauri?
@@ -80,6 +84,8 @@ export function useVisibility() {
   /** Solo una consulta IPC en vuelo: el watchdog no invalida sus resultados. */
   const inFlightRef = useRef(false);
   const pendingRef = useRef(false);
+  /** Última reactivación del WebView (evita unmap/map en ráfaga). */
+  const reactivacionRef = useRef(0);
 
   useEffect(() => {
     aliveRef.current = true;
@@ -115,6 +121,22 @@ export function useVisibility() {
         // El heartbeat usa la misma verdad real de ventana (en WebView2
         // minimizar no cambia visibilityState y en WebKitGTK puede quedar hidden).
         setBackendHidden(winVisible === null ? null : !nowVisible);
+
+        // WebKitGTK puede dejar la página en `hidden` tras volver de otro
+        // espacio: la ventana Tauri sí está visible (y por eso aquí no se
+        // aplica app-hidden), pero WebKit deja de producir frames y la UI se
+        // queda con el último frame mientras el audio y la cola siguen.
+        // Un ciclo unmap/map del WebView le hace reevaluar su visibilidad.
+        if (winVisible === true && !min && !docVisible) {
+          const ahora = Date.now();
+          if (ahora - reactivacionRef.current >= REACTIVACION_MIN_MS) {
+            reactivacionRef.current = ahora;
+            // Fuera de Tauri (tests/web) el comando no existe: se ignora.
+            Promise.resolve()
+              .then(() => invoke("reactivar_webview"))
+              .catch(() => {});
+          }
+        }
       })
       .finally(() => {
         inFlightRef.current = false;

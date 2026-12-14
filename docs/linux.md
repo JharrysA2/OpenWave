@@ -502,12 +502,6 @@ fuerza un repintado completo. El DOM y el `scrollWidth` sí contienen las
 tarjetas (el scrollbar aparece con el ancho nuevo); lo que falla es el
 compositor. No es un problema de datos, del backend ni del CSS de la Home.
 
-Se descartó antes la composición por daños: apagar
-`UseDamagingInformationForCompositing` (1.3.2-15) y después también
-`PropagateDamagingInformation` (1.3.2-16) no cambió el síntoma. Esas features
-se dejan otra vez con sus valores por defecto y se retira el workaround de
-`dlsym`; no aportaba y añadía repintados completos.
-
 **Fix (2026-12-11)**: `HomeView` calcula una firma estable del contenido de
 cada banda y la usa como `key` del `Shelf`. Cuando el feed sustituye el
 fallback, React desmonta el scroller viejo y crea uno nuevo con la lista
@@ -518,6 +512,34 @@ Además, `useDragScroll` cierra el arrastre si el botón izquierdo ya no está
 pulsado (`MouseEvent.buttons`) o la ventana pierde el foco. Antes, soltar
 fuera de la ventana podía perder el `mouseup`: la banda seguía scrolleando
 con solo mover el ratón y el cursor se quedaba en `grabbing`.
+
+### D. La interfaz se queda con el último frame aunque el audio suene
+
+**Síntoma**: se pulsan canciones en Inicio, el audio suena y la cola se
+guarda en `localStorage`, pero la barra, el panel «Ahora suena» y las
+tarjetas no cambian. El scroll de la columna sí se mueve (lo hace el
+compositor) y el hover tampoco pinta. No hay crash ni error en los logs.
+
+**Causas**:
+
+1. WebKitGTK 2.54 repinta por regiones dañadas
+   (`UseDamagingInformationForCompositing` y `PropagateDamagingInformation`).
+   Con scrollers anidados, `backdrop-filter` y transiciones de opacidad esa
+   optimización puede dejar actualizaciones sin pintar. Varios proyectos Tauri
+   documentan el mismo fallo en 2.54 (Rayburst, Lap, Cap, voicebox) y la
+   recomendación de upstream es apagar esas features en `WebKitSettings`.
+2. En Linux el documento puede quedarse en `visibilityState = "hidden"`
+   después de volver de otro espacio de trabajo. `useVisibility` ya evita
+   aplicar `app-hidden`/`app-sleep` si la ventana Tauri sigue visible, pero
+   WebKit puede seguir con la página oculta y no producir frames. Un ciclo
+   unmap/map del `WebView` dispara `webkitWebViewBaseUpdateVisibility` y
+   reanuda la producción de frames sin tocar la ventana ni la página.
+
+**Fix (2026-12-14)**: en `setup` de Linux se apagan las dos features de daño
+con la API de `WebKitSettings` resuelta por `dlsym` (como en 1.3.2-15/16; se
+conserva el remontaje de bandas de `HomeView`) y se añade el comando
+`reactivar_webview`, que `useVisibility` invoca (con espera mínima de 1,5 s)
+cuando la ventana Tauri está visible y el documento sigue en `hidden`.
 
 ### Variables aplicadas por `main.rs`
 

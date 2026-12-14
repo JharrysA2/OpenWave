@@ -301,109 +301,6 @@ fn log_app_handle(app: &tauri::AppHandle, mensaje: &str) {
     log_app_state(&app.state::<BackendState>(), mensaje);
 }
 
-/// WebKitGTK 2.54 repinta solo las regiones «dañadas» de cada frame. En una
-/// ventana con scrollers anidados, backdrop-filter o animaciones de opacidad
-/// esa optimización deja zonas con el frame anterior: el webview deja de
-/// reflejar los cambios (tarjetas, barra, «Ahora suena») aunque la app siga
-/// funcionando por dentro. Se apagan las dos mitades del daño: la composición
-/// por regiones del proceso web (`UseDamagingInformationForCompositing`) y la
-/// propagación de esas regiones a GTK (`PropagateDamagingInformation`). Skia
-/// sigue activo porque es quien compone bien el blur del player bar.
-///
-/// La API de features se busca en caliente para no romper el arranque con
-/// WebKitGTK anteriores a 2.42.
-#[cfg(target_os = "linux")]
-fn desactivar_composicion_por_danos(window: &tauri::WebviewWindow) {
-    const FEATURES: [&str; 2] = [
-        "UseDamagingInformationForCompositing",
-        "PropagateDamagingInformation",
-    ];
-
-    let resultado = window.with_webview(|platform| {
-        use webkit2gtk::{glib::object::ObjectType, WebViewExt};
-
-        let Some(settings) = platform.inner().settings() else {
-            eprintln!("[openwave] WebKit sin settings: no se pudo ajustar el repintado");
-            return;
-        };
-        let mut apagadas = Vec::new();
-        for feature in FEATURES {
-            // SAFETY: `settings` vive hasta el final de la llamada y estamos
-            // en el hilo GTK que lo posee.
-            let desactivada =
-                unsafe { webkit_features::desactivar(settings.as_ptr().cast(), feature) };
-            if desactivada {
-                apagadas.push(feature);
-            }
-        }
-        eprintln!(
-            "[openwave] WebKit repintado completo: {}",
-            if apagadas.is_empty() {
-                "no disponible".to_string()
-            } else {
-                apagadas.join(", ")
-            }
-        );
-    });
-    if let Err(error) = resultado {
-        eprintln!("[openwave] No se pudo configurar el repintado de WebKit: {error}");
-    }
-}
-
-/// Envoltorio mínimo de la API de features de WebKitGTK (2.42+). Se resuelve
-/// con `dlsym` para que el binario siga arrancando en sistemas con una versión
-/// anterior que no tenga esos símbolos.
-#[cfg(target_os = "linux")]
-mod webkit_features {
-    use std::ffi::{c_char, c_int, c_void, CStr};
-
-    type Todas = unsafe extern "C" fn() -> *mut c_void;
-    type Longitud = unsafe extern "C" fn(*mut c_void) -> usize;
-    type Obtener = unsafe extern "C" fn(*mut c_void, usize) -> *mut c_void;
-    type Liberar = unsafe extern "C" fn(*mut c_void);
-    type Identificador = unsafe extern "C" fn(*mut c_void) -> *const c_char;
-    type Activar = unsafe extern "C" fn(*mut c_void, *mut c_void, c_int);
-
-    unsafe fn simbolo<T>(nombre: &CStr) -> Option<T> {
-        let direccion = libc::dlsym(libc::RTLD_DEFAULT, nombre.as_ptr());
-        // SAFETY: quien llama nombra una función de WebKitGTK con firma `T`.
-        (!direccion.is_null()).then(|| std::mem::transmute_copy(&direccion))
-    }
-
-    /// Apaga `identificador` en `settings`. Devuelve `true` solo si la feature
-    /// existe en esta versión de WebKitGTK y quedó desactivada.
-    ///
-    /// # Safety
-    /// `settings` debe apuntar a un `WebKitSettings` vivo.
-    pub unsafe fn desactivar(settings: *mut c_void, identificador: &str) -> bool {
-        let (Some(todas), Some(longitud), Some(obtener), Some(liberar), Some(id), Some(activar)) = (
-            simbolo::<Todas>(c"webkit_settings_get_all_features"),
-            simbolo::<Longitud>(c"webkit_feature_list_get_length"),
-            simbolo::<Obtener>(c"webkit_feature_list_get"),
-            simbolo::<Liberar>(c"webkit_feature_list_unref"),
-            simbolo::<Identificador>(c"webkit_feature_get_identifier"),
-            simbolo::<Activar>(c"webkit_settings_set_feature_enabled"),
-        ) else {
-            return false;
-        };
-        let lista = todas();
-        if lista.is_null() {
-            return false;
-        }
-        let encontrada = (0..longitud(lista))
-            .map(|indice| obtener(lista, indice))
-            .find(|feature| {
-                let nombre = id(*feature);
-                !nombre.is_null() && CStr::from_ptr(nombre).to_bytes() == identificador.as_bytes()
-            });
-        if let Some(feature) = encontrada {
-            activar(settings, feature, 0);
-        }
-        liberar(lista);
-        encontrada.is_some()
-    }
-}
-
 /// Fuerza a WebKitGTK a re-evaluar la visibilidad de la página cuando el
 /// documento se queda en `hidden` con la ventana realmente visible (pasa en
 /// Linux al volver de otro espacio de trabajo). WebKit deja de producir
@@ -1027,6 +924,215 @@ fn linux_instalado(app: &tauri::AppHandle) -> bool {
         .unwrap_or(false)
 }
 
+#[derive(Clone, serde::Serialize)]
+struct GlassSnapshot {
+    image: String,
+    width: u32,
+    height: u32,
+}
+
+/// Captura la parte visible del WebView y la devuelve como una imagen ya
+/// difuminada y reducida. Se recorta justo antes del player bar para no
+/// incluir los controles en la textura. La captura y el difuminado ocurren
+/// una sola vez; mover la textura después es solo una escritura de
+/// `background-position` en el compositor.
+#[tauri::command]
+async fn capturar_fondo_cristal(
+    window: tauri::WebviewWindow,
+    viewport_height: f64,
+    crop_bottom: f64,
+) -> Result<Option<GlassSnapshot>, String> {
+    #[cfg(target_os = "linux")]
+    {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        window
+            .with_webview(move |platform| {
+                use webkit2gtk::{SnapshotOptions, SnapshotRegion, WebViewExt};
+
+                platform.inner().snapshot(
+                    SnapshotRegion::Visible,
+                    SnapshotOptions::NONE,
+                    None::<&webkit2gtk::gio::Cancellable>,
+                    move |resultado| {
+                        let salida = match resultado {
+                            Ok(superficie) => {
+                                procesar_snapshot_cristal(superficie, viewport_height, crop_bottom)
+                            }
+                            Err(error) => Err(error.to_string()),
+                        };
+                        let _ = tx.send(salida);
+                    },
+                );
+            })
+            .map_err(|error| error.to_string())?;
+
+        tauri::async_runtime::spawn_blocking(move || {
+            rx.recv_timeout(std::time::Duration::from_secs(2))
+                .map_err(|_| "captura de cristal agotada".to_string())
+        })
+        .await
+        .map_err(|error| error.to_string())?
+        .and_then(|resultado| resultado)
+        .map(Some)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (window, viewport_height, crop_bottom);
+        Ok(None)
+    }
+}
+
+/// Copia la superficie del snapshot a un RGB24 conocido, la reduce con
+/// muestreo por bloques, aplica un desenfoque de caja corto y devuelve un
+/// JPEG en data URL. Todo en el hilo GTK, con una imagen final pequeña.
+#[cfg(target_os = "linux")]
+fn procesar_snapshot_cristal(
+    superficie: cairo::Surface,
+    viewport_height: f64,
+    crop_bottom: f64,
+) -> Result<GlassSnapshot, String> {
+    use cairo::{Context, Format, ImageSurface};
+    use gdk_pixbuf::{Colorspace, Pixbuf};
+    use webkit2gtk::glib;
+
+    let (ancho, alto) = {
+        let mapeada = superficie
+            .map_to_image(None)
+            .map_err(|error| error.to_string())?;
+        (mapeada.width(), mapeada.height())
+    };
+    if ancho <= 0 || alto <= 0 {
+        return Err("snapshot vacío".into());
+    }
+
+    let mut copia =
+        ImageSurface::create(Format::Rgb24, ancho, alto).map_err(|error| error.to_string())?;
+    let stride = copia.stride() as usize;
+    {
+        let contexto = Context::new(&copia).map_err(|error| error.to_string())?;
+        contexto.set_source_rgb(0.0, 0.0, 0.0);
+        contexto.paint().map_err(|error| error.to_string())?;
+        contexto
+            .set_source_surface(&superficie, 0.0, 0.0)
+            .map_err(|error| error.to_string())?;
+        contexto.paint().map_err(|error| error.to_string())?;
+    }
+
+    let escala_y = alto as f64 / viewport_height.max(1.0);
+    let alto_recorte =
+        ((crop_bottom.clamp(160.0, viewport_height) * escala_y).round() as i32).clamp(1, alto);
+    let ancho_objetivo = ((ancho as f64 / 4.2).round() as i32).clamp(280, 480);
+    let alto_objetivo = ((ancho_objetivo as f64 * alto_recorte as f64 / ancho as f64).round()
+        as i32)
+        .clamp(48, 360);
+
+    let datos = copia.data().map_err(|error| error.to_string())?;
+    let mut rgb = vec![0u8; (ancho_objetivo * alto_objetivo * 3) as usize];
+
+    for ty in 0..alto_objetivo {
+        let sy0 = (ty * alto_recorte / alto_objetivo).clamp(0, alto_recorte - 1) as usize;
+        let sy1 = (((ty + 1) * alto_recorte / alto_objetivo).max(sy0 as i32 + 1) as usize)
+            .min(alto_recorte as usize);
+        for tx in 0..ancho_objetivo {
+            let sx0 = (tx * ancho / ancho_objetivo) as usize;
+            let sx1 = (((tx + 1) * ancho / ancho_objetivo).max(sx0 as i32 + 1) as usize)
+                .min(ancho as usize);
+            let mut suma = [0u32; 3];
+            let mut cuenta = 0u32;
+            for sy in sy0..sy1 {
+                let fila = sy * stride;
+                for sx in sx0..sx1 {
+                    let i = fila + sx * 4;
+                    suma[0] += datos[i] as u32; // B
+                    suma[1] += datos[i + 1] as u32; // G
+                    suma[2] += datos[i + 2] as u32; // R
+                    cuenta += 1;
+                }
+            }
+            if cuenta == 0 {
+                continue;
+            }
+            let destino = ((ty * ancho_objetivo + tx) * 3) as usize;
+            rgb[destino] = (suma[2] / cuenta) as u8;
+            rgb[destino + 1] = (suma[1] / cuenta) as u8;
+            rgb[destino + 2] = (suma[0] / cuenta) as u8;
+        }
+    }
+
+    desenfocar_rgb(&mut rgb, ancho_objetivo as usize, alto_objetivo as usize, 2);
+    desenfocar_rgb(&mut rgb, ancho_objetivo as usize, alto_objetivo as usize, 2);
+
+    let bytes = glib::Bytes::from_owned(rgb);
+    let pixbuf = Pixbuf::from_bytes(
+        &bytes,
+        Colorspace::Rgb,
+        false,
+        8,
+        ancho_objetivo,
+        alto_objetivo,
+        ancho_objetivo * 3,
+    );
+    let jpeg = pixbuf
+        .save_to_bufferv("jpeg", &[("quality", "78")])
+        .map_err(|error| error.to_string())?;
+    let base64 = glib::base64_encode(&jpeg);
+
+    Ok(GlassSnapshot {
+        image: format!("data:image/jpeg;base64,{base64}"),
+        width: ancho_objetivo as u32,
+        height: alto_objetivo as u32,
+    })
+}
+
+/// Desenfoque de caja separable sobre RGB entrelazado. Se ejecuta sobre una
+/// imagen de ~400 px: cuesta muy poco y evita que la textura parezca un
+/// mosaico de píxeles.
+#[cfg(target_os = "linux")]
+fn desenfocar_rgb(datos: &mut [u8], ancho: usize, alto: usize, radio: usize) {
+    if radio == 0 || ancho == 0 || alto == 0 {
+        return;
+    }
+    let mut temporal = vec![0u8; datos.len()];
+    let mut salida = vec![0u8; datos.len()];
+    let diametro = (radio * 2 + 1) as u32;
+
+    for y in 0..alto {
+        for x in 0..ancho {
+            let mut suma = [0u32; 3];
+            for dx in 0usize..=(radio * 2) {
+                let xx = (x + dx).saturating_sub(radio).min(ancho - 1);
+                let i = (y * ancho + xx) * 3;
+                for c in 0..3 {
+                    suma[c] += datos[i + c] as u32;
+                }
+            }
+            let d = (y * ancho + x) * 3;
+            for c in 0..3 {
+                temporal[d + c] = (suma[c] / diametro) as u8;
+            }
+        }
+    }
+
+    for y in 0..alto {
+        for x in 0..ancho {
+            let mut suma = [0u32; 3];
+            for dy in 0usize..=(radio * 2) {
+                let yy = (y + dy).saturating_sub(radio).min(alto - 1);
+                let i = (yy * ancho + x) * 3;
+                for c in 0..3 {
+                    suma[c] += temporal[i + c] as u32;
+                }
+            }
+            let d = (y * ancho + x) * 3;
+            for c in 0..3 {
+                salida[d + c] = (suma[c] / diametro) as u8;
+            }
+        }
+    }
+    datos.copy_from_slice(&salida);
+}
+
 #[tauri::command]
 fn window_environment(app: tauri::AppHandle) -> WindowEnvironment {
     #[cfg(target_os = "linux")]
@@ -1068,7 +1174,8 @@ pub fn run() {
         }))
         .invoke_handler(tauri::generate_handler![
             window_environment,
-            reactivar_webview
+            reactivar_webview,
+            capturar_fondo_cristal
         ])
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_http::init())
@@ -1089,12 +1196,6 @@ pub fn run() {
 
             #[cfg(target_os = "linux")]
             {
-                // WebKitGTK 2.54 repinta solo las regiones dañadas; con
-                // scrolls anidados, blur y transiciones eso deja el webview
-                // con el último frame. Se apaga antes de que el frontend
-                // empiece a pintar.
-                desactivar_composicion_por_danos(&window);
-
                 // Solo en paquetes instalados: Hyprland no necesita marco y
                 // el resto de escritorios recuperan su barra nativa. La
                 // barra personalizada la oculta el frontend con el mismo dato.

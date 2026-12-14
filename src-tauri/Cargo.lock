@@ -2448,6 +2448,8 @@ dependencies = [
 name = "openwave"
 version = "1.3.2"
 dependencies = [
+ "cairo-rs",
+ "gdk-pixbuf",
  "gtk",
  "libc",
  "serde",

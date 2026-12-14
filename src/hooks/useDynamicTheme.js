@@ -78,12 +78,10 @@ export function useDynamicTheme({ settings, currentSong }) {
   const [extractedTheme, setExtractedTheme] = useState(null);
   const colorFetchIdRef = useRef(0);
 
-  // Velocidad de transición de color
-
+  // El acento se aplica sin transición global (evita recálculo de todo el
+  // árbol en cada cambio de canción). Se conserva la variable por si algún
+  // control quiere usarla en su propia transición local.
   const cfTransitionSpeed = useMemo(() => {
-    // NO acoplar al crossfadeDuration. El color debe transicionar
-    //    con su propia velocidad independiente del crossfade de audio.
-    //    Si el usuario puso 1s, que sea 1s aunque el crossfade sea 5s.
     const speed = settings.colorTransitionSpeed ?? 0.2;
     return speed === 0 ? "0s" : `${speed}s`;
   }, [settings.colorTransitionSpeed]);

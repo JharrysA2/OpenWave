@@ -6,6 +6,7 @@ import { MusicCover } from "./MusicCover";
 import { usePerformance } from "../contexts/PerformanceContext";
 import { useSettings } from "../contexts/useSettings";
 import { useOverlayActive } from "../hooks/useOverlayLayer";
+import { useGlassSnapshot } from "../hooks/useGlassSnapshot";
 import { fmtTime } from "../utils/formatTime";
 import { getBtnShapeStyle } from "../utils/playerStyles";
 import { Slider } from "./SettingsComponents";
@@ -236,7 +237,13 @@ export const PlayerBar = memo(function PlayerBar({
   const progressBarRef = useRef(null);
   const progressFillRef = useRef(null);
   const progressThumbRef = useRef(null);
+  const barRef = useRef(null);
   const barBgRef = useRef(null);
+  const snapLayerRef = useRef(null);
+  const { snapshot } = useGlassSnapshot({ barRef, snapRef: snapLayerRef });
+  // Sobre el vídeo de Letras no hay instantánea fija: el fondo cambia en cada
+  // frame y se conserva el cristal real para que el blur siga al vídeo.
+  const usaInstantanea = Boolean(snapshot) && !lyricsOpen;
   const progressTimeRef = useRef(null);
   const { visible } = usePerformance();
   const { settings } = useSettings();
@@ -426,6 +433,7 @@ export const PlayerBar = memo(function PlayerBar({
 
   return (
     <div
+      ref={barRef}
       className="player-bar"
       style={{
         display: "flex",
@@ -439,6 +447,8 @@ export const PlayerBar = memo(function PlayerBar({
         // hijos del elemento con backdrop-filter, WebKitGTK 2.54 recompone
         // el blur en una caja al repintar el hover (aunque no haya
         // transición): cada botón quedaba con un rectángulo sin blur.
+        // Mientras se desplaza el contenido, esta capa se sustituye por una
+        // instantánea pre-difuminada que acompaña al scroll sin blur vivo.
         position: "relative",
         zIndex: 100,
         fontFamily: FONT,
@@ -466,9 +476,38 @@ export const PlayerBar = memo(function PlayerBar({
           borderRadius: "20px",
           pointerEvents: "none",
           zIndex: 0,
+          display: usaInstantanea ? "none" : "block",
           ...GLASS.player,
         }}
       />
+      {usaInstantanea && (
+        <div
+          ref={snapLayerRef}
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            borderRadius: "20px",
+            pointerEvents: "none",
+            zIndex: 0,
+            display: "block",
+            backgroundImage: `url(${snapshot.image})`,
+            backgroundRepeat: "repeat-y",
+            backgroundSize: "100% auto",
+            opacity: 1,
+          }}
+        >
+          {/* Velo para que el texto de la barra se lea sobre la textura. */}
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              borderRadius: "inherit",
+              background: "linear-gradient(180deg, rgba(8,8,12,.26), rgba(8,8,12,.55))",
+            }}
+          />
+        </div>
+      )}
       {/* Main row: Three-column layout */}
       <div style={{ position: "relative", zIndex: 1, display: "flex", alignItems: "center" }}>
         {/* Left: Cover + Info — tamaño fijo */}

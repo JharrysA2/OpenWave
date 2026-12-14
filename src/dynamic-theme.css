@@ -22,21 +22,12 @@
 }
 
 /*
-   Transición del color de acento. La duración la controla el hook vía
-   --neon-transition ("0s" o "Ns"). 0.2s es el fallback pre-React.
+   Sin transición global de --neon: al ser una custom property heredada,
+   animarla en :root obligaba a recalcular el estilo de todo el árbol en cada
+   frame y repintaba todos los controles que usan el acento. El color se
+   aplica de una vez; los controles que ya declaran su propia transición de
+   color/fondo siguen haciendo su fundido local sin tocar el resto de la UI.
 */
-
-/* SOLO en :root. Antes era `*`, y como --neon es una custom property
-   HEREDADA, cada elemento del documento arrancaba su propia transición de un
-   valor que en realidad hereda: recálculo de estilo por frame en miles de
-   nodos durante toda la duración (el slider llega a 2s). Peor aún: --bg-base
-   deriva de var(--neon), así que el FONDO también se animaba y cada
-   backdrop-filter (panel de ajustes, sidebar, barra de título) re-difuminaba
-   un fondo en movimiento en cada frame. Con la transición en :root los
-   descendientes heredan el valor ya interpolado: mismo resultado, coste ínfimo. */
-:root {
-  transition: --neon var(--neon-transition, 0.2s);
-}
 
 /*
    Estilos globales de sliders, scrollbars y placeholders.

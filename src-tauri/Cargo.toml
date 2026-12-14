@@ -44,7 +44,9 @@ libc = "0.2"
 # Tauri en Linux; en el resto de plataformas no se compilan.
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
+gdk-pixbuf = "0.18"
 webkit2gtk = "2.0"
+cairo-rs = "0.18"
 
 # SetCurrentProcessExplicitAppUserModelID y el hook de la barra de título:
 # API de Win32, solo tiene sentido compilarlo en Windows (ver comentario

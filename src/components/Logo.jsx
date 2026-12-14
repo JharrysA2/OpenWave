@@ -12,7 +12,7 @@ import React from "react";
  * Se pintan por separado con CSS mask para que el logo SIGA EL TEMA DINÁMICO:
  * la placa con `var(--neon)` y la marca con `var(--neon-fg)`, los mismos
  * tokens que usan botones y chips. Así el logo cambia de color en sincronía
- * con la canción (la interpolación la hace `transition: --neon` en :root, no
+ * con la canción (el color se aplica directamente en :root, no
  * hay que animar nada aquí) y la marca mantiene siempre ≥4.5:1 de contraste
  * contra la placa — un blanco fijo daría 2.70:1 sobre el acento por defecto
  * y sería invisible con acentos acromáticos (#ffffff).

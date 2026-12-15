@@ -24,11 +24,11 @@ fn main() {
     app_lib::run();
 }
 
-/// true si hay un GPU NVIDIA en el sistema (vendor `0x10de` o driver `nvidia`).
-/// Se mira todo `/sys/class/drm`: en las híbridas la iGPU no es NVIDIA pero la
-/// discreta sí, y es ella la que pilota el webview.
+/// true si hay una GPU del vendor/driver indicado en `/sys/class/drm`.
+/// Se mira todo el árbol: en equipos híbridos aparecen ambas GPU aunque solo
+/// una pinte la sesión.
 #[cfg(target_os = "linux")]
-fn hay_gpu_nvidia() -> bool {
+fn hay_gpu_con(vendor_objetivo: &str, drivers: &[&str]) -> bool {
     let Ok(entradas) = std::fs::read_dir("/sys/class/drm") else {
         return false;
     };
@@ -38,17 +38,33 @@ fn hay_gpu_nvidia() -> bool {
         }
         let device = entrada.path().join("device");
         if let Ok(vendor) = std::fs::read_to_string(device.join("vendor")) {
-            if vendor.trim() == "0x10de" {
+            if vendor.trim() == vendor_objetivo {
                 return true;
             }
         }
         if let Ok(driver) = std::fs::read_link(device.join("driver")) {
-            if driver.file_name().is_some_and(|nombre| nombre == "nvidia") {
+            if driver
+                .file_name()
+                .and_then(|nombre| nombre.to_str())
+                .is_some_and(|nombre| drivers.contains(&nombre))
+            {
                 return true;
             }
         }
     }
     false
+}
+
+/// true si hay un GPU NVIDIA en el sistema (vendor `0x10de` o driver `nvidia`).
+#[cfg(target_os = "linux")]
+fn hay_gpu_nvidia() -> bool {
+    hay_gpu_con("0x10de", &["nvidia"])
+}
+
+/// true si hay un GPU AMD (vendor `0x1002` o driver `amdgpu`/`radeon`).
+#[cfg(target_os = "linux")]
+fn hay_gpu_amd() -> bool {
+    hay_gpu_con("0x1002", &["amdgpu", "radeon"])
 }
 
 /// Backend gráfico de la sesión: `Some(true)` Wayland, `Some(false)` X11,
@@ -100,6 +116,11 @@ fn sesion_wayland() -> Option<bool> {
 ///    hacer scroll o provoca errores Wayland con NVIDIA. No se usa
 ///    `WEBKIT_DISABLE_DMABUF_RENDERER=1`: en 2.54 deja el renderer sin
 ///    transporte y tira de pintado CPU completo (mucho más lento).
+///  - **AMD con Mesa**: el pintado GPU de Skia en WebKitGTK 2.54.3 deja en
+///    negro la mayoría de imágenes raster (portadas) hasta hacer scroll; el
+///    problema desaparece con el rasterizado CPU de Skia
+///    (`WEBKIT_SKIA_ENABLE_CPU_RENDERING=1`), que mantiene el compositor GPU.
+///    Se activa solo si hay GPU AMD y respeta la variable si ya estaba puesta.
 ///  - **NVIDIA + Wayland**: solo se apaga el sync explícito de NVIDIA, que
 ///    presenta buffers sin inicializar (frames negros o basura al cambiar de
 ///    pantalla).
@@ -113,6 +134,9 @@ fn aplicar_workarounds_webkit() {
     }
     if std::env::var_os("WEBKIT_DMABUF_RENDERER_FORCE_SHM").is_none() {
         std::env::set_var("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1");
+    }
+    if hay_gpu_amd() && std::env::var_os("WEBKIT_SKIA_ENABLE_CPU_RENDERING").is_none() {
+        std::env::set_var("WEBKIT_SKIA_ENABLE_CPU_RENDERING", "1");
     }
     if !hay_gpu_nvidia() {
         return;

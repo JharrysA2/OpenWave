@@ -9,11 +9,21 @@ import { getCoverCandidates, getCoverSources } from "../utils/thumbnails";
  * si ninguno llega, usa el mayor. Así una card de 180 px pide 576 px y no
  * descarga/decodifica un JPEG de 2048×2048 por cada tarjeta.
  */
-function pickInitialIndex(candidates, displaySize) {
+function coverPixelRatio() {
+  const raw =
+    typeof window !== "undefined" && typeof window.devicePixelRatio === "number"
+      ? window.devicePixelRatio
+      : 1;
+  return Math.min(2, Math.max(1, Number.isFinite(raw) ? raw : 1));
+}
+
+function pickInitialIndex(candidates, displaySize, pixelRatio = 1) {
   if (candidates.length <= 1) return 0;
   // La portada local de una canción descargada va primero y se usa tal cual.
   if (candidates[0]?.local) return 0;
-  const target = Math.max(96, Math.round((displaySize || 176) * 2));
+  // Pide píxeles reales para la densidad de pantalla (1x/2x), no 2x fijos:
+  // una card de 180 px en 1x usa 226 px en vez de 576/2048.
+  const target = Math.max(96, Math.round((displaySize || 176) * pixelRatio));
   for (let i = candidates.length - 1; i >= 0; i--) {
     if ((candidates[i].width || 0) >= target) return i;
   }
@@ -42,10 +52,8 @@ const CoverImage = memo(function CoverImage({
   eager,
 }) {
   const candidates = useMemo(() => getCoverCandidates({ thumbnails, src }), [thumbnails, src]);
-  const { srcSetStr, blurSrc } = useMemo(
-    () => getCoverSources({ thumbnails, src }),
-    [thumbnails, src],
-  );
+  const { blurSrc } = useMemo(() => getCoverSources({ thumbnails, src }), [thumbnails, src]);
+  const pixelRatio = coverPixelRatio();
   const [srcIdx, setSrcIdx] = useState(0);
   const [failed, setFailed] = useState(false);
   const [useProxy, setUseProxy] = useState(false);
@@ -54,16 +62,20 @@ const CoverImage = memo(function CoverImage({
   // (menores primero para no disparar otra 2048 si basta una más ligera).
   const orderedCandidates = useMemo(() => {
     if (candidates.length <= 1) return candidates;
-    const start = pickInitialIndex(candidates, displaySize);
-    return [...candidates.slice(start), ...candidates.slice(0, start)];
-  }, [candidates, displaySize]);
+    const start = pickInitialIndex(candidates, displaySize, pixelRatio);
+    const selected = candidates[start];
+    if (!selected) return candidates;
+    // Fallback: primero la elegida y luego el resto de menor a mayor para no
+    // saltar a una 2048px si falla una miniatura (ni en el primer intento).
+    const rest = candidates
+      .filter((_, index) => index !== start)
+      .sort((a, b) => (a.width || 0) - (b.width || 0));
+    return [selected, ...rest];
+  }, [candidates, displaySize, pixelRatio]);
 
   const orderedSrcs = useMemo(() => orderedCandidates.map((c) => c.url), [orderedCandidates]);
   const activeSrc = orderedSrcs[srcIdx] || "";
   const activeIsLocal = Boolean(orderedCandidates[srcIdx]?.local);
-  // La local no lleva srcset remoto: el navegador podría elegir una variante
-  // de red más pequeña y romper la reproducción sin conexión.
-  const useSrcSet = srcIdx === 0 && !activeIsLocal && srcSetStr;
 
   const proxyFallback = useMemo(() => {
     if (!activeSrc) return null;
@@ -141,12 +153,13 @@ const CoverImage = memo(function CoverImage({
       {/* Imagen principal: visible siempre que el navegador la pinte, sin
           opacity gating por React (evita portadas negras por carreras de
           onLoad/useEffect con imágenes en caché). */}
+      {/* Una sola URL elegida por tamaño/densidad, SIN srcset/sizes:
+          WebKitGTK 2.54 aplica srcset antes de sizes (bug 276586) y arranca
+          bajando la variante mayor (2048px) aunque la card sea de 180px. */}
       <img
         className="ow-cover-img"
         key={displaySrc}
         src={displaySrc || ""}
-        srcSet={!useProxy && useSrcSet ? srcSetStr : undefined}
-        sizes={!useProxy && useSrcSet ? `${displaySize}px` : undefined}
         alt={alt || ""}
         loading={priority || eager ? "eager" : "lazy"}
         fetchpriority={priority ? "high" : "auto"}

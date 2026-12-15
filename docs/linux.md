@@ -572,12 +572,20 @@ cristal normal (`backdrop-filter: blur(10px)` en capa de fondo separada).
   derivados se memoizan.
 - **Portadas**: `MusicCover` ya no tiene un `useEffect` de montaje que
   resetee `loaded` tras un `onLoad` en caché (dejaba la imagen en `opacity:0`
-  para siempre) ni condiciona la visibilidad a estado de React; elige la
-  resolución según el tamaño visible (p. ej. 200 px → 576/226, nunca 2048 por
-  defecto), respeta la portada local de canciones descargadas sin `srcset`
-  remoto, carga `eager` solo las primeras cards visibles y deja el resto
-  `lazy`, y usa la miniatura pequeña como placeholder sin `filter: blur()` en
-  Linux.
+  para siempre) ni condiciona la visibilidad a estado de React; elige una
+  única URL según el tamaño visible y la densidad de pantalla (226/576, nunca
+  2048 por defecto) y no emite `srcset`/`sizes` (WebKitGTK 2.54 aplicaba
+  `srcset` antes de `sizes` y descargaba la variante 2048), respeta la
+  portada local de canciones descargadas, carga `eager` solo las primeras
+  cards visibles y deja el resto `lazy`, y usa la miniatura pequeña como
+  placeholder sin `filter: blur()` en Linux.
+- **Portadas negras en GPU AMD (WebKitGTK 2.54.x + Mesa)**: se reprodujo en
+  un compositor Wayland headless con `renderD129` (AMD Radeon 740M): las
+  imágenes raster se quedaban sin pintar en negro y solo aparecían al hacer
+  scroll. `WEBKIT_SKIA_GPU_PAINTING_THREADS=0` no bastó; con
+  `WEBKIT_SKIA_ENABLE_CPU_RENDERING=1` todas se pintan y el compositor sigue
+  acelerado. `main.rs` activa esa variable si detecta una GPU AMD, salvo que
+  la persona ya la haya fijado.
 - Se conserva la retirada de la transición global de `--neon` en `:root` y las
   pruebas de regresión de `MusicCover`, `HomeView`, `useDragScroll` y portadas
   locales.
@@ -591,6 +599,7 @@ manda):
 | Entorno | Variables aplicadas |
 |:--|:--|
 | Linux (cualquier GPU) | `WEBKIT_USE_SKIA_FOR_COMPOSITION=1`, `WEBKIT_DMABUF_RENDERER_FORCE_SHM=1` |
+| AMD (vendor `0x1002` o driver `amdgpu`/`radeon`) | + `WEBKIT_SKIA_ENABLE_CPU_RENDERING=1` |
 | NVIDIA + Wayland | + `__NV_DISABLE_EXPLICIT_SYNC=1` |
 
 La detección de NVIDIA lee `/sys/class/drm` (vendor `0x10de` o driver `nvidia`)

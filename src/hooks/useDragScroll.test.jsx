@@ -123,12 +123,21 @@ describe("useDragScroll", () => {
     fireEvent.mouseUp(window);
   });
 
-  it("clase .is-dragging durante el arrastre (cursor grabbing) y al soltar se quita", () => {
+  it("clase .is-dragging solo tras cruzar el umbral (no en mousedown) y se quita al soltar", () => {
     const onCardClick = vi.fn();
     render(<ShelfProbe onCardClick={onCardClick} />);
     const shelf = screen.getByTestId("shelf");
 
     fireEvent.mouseDown(shelf, { button: 0, clientX: 400 });
+    // Un click normal no debe activar la clase: en la app real desactiva
+    // pointer-events de las tarjetas y el mouseup ya no cae en la tarjeta.
+    expect(shelf.classList.contains("is-dragging")).toBe(false);
+    fireEvent.mouseUp(window);
+    fireEvent.click(screen.getByTestId("card"));
+    expect(onCardClick).toHaveBeenCalledTimes(1);
+
+    fireEvent.mouseDown(shelf, { button: 0, clientX: 400 });
+    fireEvent.mouseMove(window, { clientX: 300, buttons: 1 });
     expect(shelf.classList.contains("is-dragging")).toBe(true);
     fireEvent.mouseUp(window);
     expect(shelf.classList.contains("is-dragging")).toBe(false);
@@ -163,6 +172,7 @@ describe("useDragScroll", () => {
     const shelf = screen.getByTestId("shelf");
 
     fireEvent.mouseDown(shelf, { button: 0, clientX: 400 });
+    fireEvent.mouseMove(window, { clientX: 300, buttons: 1 });
     expect(shelf.classList.contains("is-dragging")).toBe(true);
 
     fireEvent.blur(window);

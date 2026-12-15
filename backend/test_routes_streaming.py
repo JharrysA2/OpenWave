@@ -242,6 +242,21 @@ class TestStreamRangeSeek:
         finally:
             self._cleanup("range_seek_aaa")
 
+    def test_local_audio_no_lleva_content_encoding(self, client):
+        """Ni identity ni gzip: WebKitGTK pierde la duración con identity."""
+        self._write_mp3("range_enc_aaa", b"0123456789")
+        try:
+            resp = client.get(
+                "/stream/range_enc_aaa",
+                headers={"Accept-Encoding": "gzip", "Range": "bytes=0-"},
+            )
+            assert resp.status_code == 206
+            assert resp.headers["content-length"] == "10"
+            assert resp.headers["content-range"] == "bytes 0-9/10"
+            assert "content-encoding" not in resp.headers
+        finally:
+            self._cleanup("range_enc_aaa")
+
     def test_local_range_parcial_206(self, client):
         """Range: bytes=2-5 → 206 + Content-Range + subcadena exacta."""
         self._write_mp3("range_seek_bbb", b"0123456789")
@@ -314,6 +329,35 @@ class TestStreamRangeSeek:
         assert resp.headers["content-length"] == "100"
         assert resp.content == b"x" * 100
         mock_upstream.assert_awaited_once_with("test_video", "standard", "bytes=0-99")
+
+    def test_play_proxy_no_se_comprime_ni_envia_identity(self, client, mocker):
+        """GZip excluido en /stream/ y sin Content-Encoding: identity.
+
+        Con gzip el cuerpo se trocea y con identity WebKitGTK calcula una
+        duración creciente (solo lo buffereado): la barra no avanza.
+        """
+        mocker.patch(
+            "routes.streaming.upstream_range_stream",
+            new_callable=AsyncMock,
+            return_value=(
+                206,
+                {
+                    "content-range": "bytes 0-999/1000",
+                    "content-length": "1000",
+                    "accept-ranges": "bytes",
+                },
+                _fake_upstream_gen(b"z" * 1000),
+            ),
+        )
+
+        resp = client.get(
+            "/stream/play/test_video",
+            headers={"Accept-Encoding": "gzip"},
+        )
+        assert resp.status_code == 206
+        assert resp.headers["content-length"] == "1000"
+        assert resp.headers["content-range"] == "bytes 0-999/1000"
+        assert "content-encoding" not in resp.headers
 
     def test_play_sin_range_upstream_200(self, client, mocker):
         """Sin cabecera Range →200 con Accept-Ranges (sigue siendo seekable)."""

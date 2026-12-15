@@ -231,8 +231,31 @@ app.add_exception_handler(StarletteHTTPException, _manejo_http_exception)
 app.add_exception_handler(RateLimitExceeded, _manejo_rate_limit)
 app.add_exception_handler(Exception, _manejo_error_interno)
 
+
 # Middleware — orden importante: GZip > CORS > Rate Limit
-app.add_middleware(GZipMiddleware, minimum_size=800)
+class MediaAwareGZipMiddleware(GZipMiddleware):
+    """GZip para JSON/texto, nunca para respuestas de audio/vídeo.
+
+    Starlette comprime también los ``StreamingResponse`` (quita
+    Content-Length y trocea el cuerpo). En WebKitGTK/GStreamer una respuesta
+    de audio troceada/estimada pierde la duración acotada y la barra de
+    reproducción no avanza. Antes se esquivaba con ``Content-Encoding:
+    identity``, pero esa cabecera en el audio provoca el mismo fallo (la
+    duración crece con lo buffereado). Se excluyen las rutas de medios.
+    """
+
+    _EXCLUDED_PREFIXES = ("/stream/", "/video/file/")
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope.get("path", "").startswith(
+            self._EXCLUDED_PREFIXES
+        ):
+            await self.app(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
+
+
+app.add_middleware(MediaAwareGZipMiddleware, minimum_size=800)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(_ORIGENES_CORS),

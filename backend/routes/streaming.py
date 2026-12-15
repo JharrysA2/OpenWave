@@ -128,9 +128,9 @@ async def stream_play(request: Request, video_id: str, quality: str = "standard"
                 # middleware CORS con el origen real de la app (un `*`
                 # hacía legible el audio desde cualquier web).
                 "X-Content-Type-Options": "nosniff",
-                # Sin esto el GZipMiddleware comprime el stream: Content-Range
-                # (upstream) dejaría de corresponderse con los bytes servidos.
-                "Content-Encoding": "identity",
+                # GZipMiddleware excluye /stream/ en main.py; no se envía
+                # Content-Encoding: identity porque WebKitGTK/GStreamer pierde
+                # la duración y la barra de reproducción no avanza.
                 **extra_headers,
             },
         )
@@ -143,9 +143,9 @@ async def stream_play(request: Request, video_id: str, quality: str = "standard"
             media_type="audio/mp4",
             headers={
                 "Cache-Control": "no-cache",
-                # Ver comentario arriba: el origen lo pone el middleware CORS.
+                # Ver comentario arriba: el origen lo pone el middleware CORS
+                # y GZipMiddleware excluye /stream/ (sin identity en audio).
                 "X-Content-Type-Options": "nosniff",
-                "Content-Encoding": "identity",
                 # Este fallback no puede servir rangos: ser honestos para que
                 # Chromium no intente un seek que reiniciaría la reproducción.
                 "Accept-Ranges": "none",

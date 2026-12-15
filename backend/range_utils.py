@@ -90,10 +90,11 @@ def range_file_response(
             media_type="application/json",
         )
     total = os.path.getsize(path)
-    # Content-Encoding: identity → el GZipMiddleware de la app deja la
-    # respuesta intacta (si no, comprime el stream y borra Content-Length
-    # y Content-Range se referirían a bytes sin comprimir → seek roto).
-    common = {"Accept-Ranges": "bytes", "Content-Encoding": "identity"}
+    # Sin Content-Encoding: WebKitGTK/GStreamer trata las respuestas de audio
+    # con `Content-Encoding: identity` como un stream sin duración acotada (la
+    # duración crece con lo buffereado y la barra no avanza). El
+    # GZipMiddleware selectivo de main.py excluye /stream/ y /video/file/.
+    common = {"Accept-Ranges": "bytes"}
 
     rng = parse_range(range_header, total)
     if rng == "invalid":

@@ -10,7 +10,7 @@ vi.mock("../utils/api", () => ({
 
 const SONG = { videoId: "ae_v1", title: "Canción" };
 
-function setup({ pauseHistory = false } = {}) {
+function setup({ pauseHistory = false, loadingRef } = {}) {
   const audioRef = createRef();
   const nextAudioRef = createRef();
   const progressRef = { current: 0 };
@@ -28,6 +28,7 @@ function setup({ pauseHistory = false } = {}) {
       progressRef={progressRef}
       loggedSongRef={loggedSongRef}
       currentlyPlayingSongRef={currentlyPlayingSongRef}
+      loadingRef={loadingRef}
       setDuration={setDuration}
       setIsPlaying={setIsPlaying}
       handleSongEnded={handleSongEnded}
@@ -124,5 +125,26 @@ describe("AudioElements", () => {
     expect(handleSongEnded).not.toHaveBeenCalled();
     fireEvent.ended(audioRef.current);
     expect(handleSongEnded).toHaveBeenCalledTimes(1);
+  });
+
+  it("adopta la duración real del audio actual aunque loadingRef esté activo", () => {
+    const { audioRef, nextAudioRef, setDuration } = setup({ loadingRef: { current: true } });
+    const setDurationOf = (el, value) => {
+      Object.defineProperty(el, "duration", { value, configurable: true });
+      fireEvent.durationChange(el);
+    };
+
+    // La metadata de la canción nueva llega mientras loadingRef es true
+    // (historial/quick-picks/descargas pueden traer duration 0): la barra
+    // necesita la duración real para avanzar.
+    setDurationOf(audioRef.current, 187.5);
+    expect(setDuration).toHaveBeenLastCalledWith(187.5);
+
+    // NaN/0 no pisan la duración válida y el audio entrante no la cambia.
+    setDuration.mockClear();
+    setDurationOf(audioRef.current, Number.NaN);
+    setDurationOf(audioRef.current, 0);
+    setDurationOf(nextAudioRef.current, 90);
+    expect(setDuration).not.toHaveBeenCalled();
   });
 });

@@ -586,6 +586,19 @@ cristal normal (`backdrop-filter: blur(10px)` en capa de fondo separada).
   `WEBKIT_SKIA_ENABLE_CPU_RENDERING=1` todas se pintan y el compositor sigue
   acelerado. `main.rs` activa esa variable si detecta una GPU AMD, salvo que
   la persona ya la haya fijado.
+- **Clic en canciones de Inicio y barra de progreso (2026-12-15)**:
+  `useDragScroll` añadía `.is-dragging` en `mousedown`; esa clase aplica
+  `pointer-events: none` a `.ow-card`, así que el `mouseup` caía en la banda y
+  el `click` nunca llegaba a la tarjeta (no reproducía desde Inicio). Ahora la
+  clase se pone solo al superar el umbral de 5 px; un clic normal llega a la
+  tarjeta y un arrastre sigue suprimiendo el clic. Además, el backend ya no
+  envía `Content-Encoding: identity` en audio/vídeo: `MediaAwareGZipMiddleware`
+  excluye `/stream/` y `/video/file/` del GZip para no comprimir ni trocear
+  los rangos, porque WebKitGTK/GStreamer con `identity` trataba la respuesta
+  como stream sin duración acotada (la duración crecía con lo buffereado y la
+  barra no avanzaba). `AudioElements` acepta `durationchange` del audio actual
+  aunque `loadingRef` esté activo (canciones con `duration: 0` en historial,
+  quick-picks o descargas).
 - **Arranque de audio sin espera de ~7 s**: WebKitGTK pide el `<audio>` inicial
   sin `Range`; googlevideo responde 200 y estrangula la descarga (en pruebas,
   `canplay` a los 7,8 s). `/stream/play` inyecta `Range: bytes=0-` si el

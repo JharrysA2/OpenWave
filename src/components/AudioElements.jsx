@@ -67,7 +67,11 @@ export function AudioElements({
       //    (posición/total inconsistentes hasta que termina el swap).
       //    También bloquea el NaN/0 que dispara el audio saliente cuando
       //    performCrossfade le hace src="".
-      if (e.target !== audioRef.current || loadingRef?.current) return;
+      //    No se ignora por loadingRef: al cargar una canción nueva su
+      //    metadata llega mientras loadingRef es true, y si la canción traía
+      //    duration 0 (historial/quick-picks/descargas) la barra se quedaba
+      //    en 0 % para siempre aunque el audio avanzara.
+      if (e.target !== audioRef.current) return;
       if (Number.isFinite(e.target.duration) && e.target.duration > 0) {
         setDuration(e.target.duration);
       }

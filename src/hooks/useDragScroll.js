@@ -81,10 +81,15 @@ export function useDragScroll() {
       }
       const dx = e.clientX - s.startX;
       // Todavía dentro del umbral: sin scroll y sin «movido» (el click cuenta).
-      if (!s.moved && Math.abs(dx) < DRAG_THRESHOLD_PX) return;
-      s.moved = true;
-      // startScroll se congela en el mousedown: el delta se mide contra el
-      // origen, no contra el último frame (acumula sin deriva).
+      if (!s.moved) {
+        if (Math.abs(dx) < DRAG_THRESHOLD_PX) return;
+        s.moved = true;
+        // La clase solo se pone cuando el gesto ya es un arrastre real: en
+        // CSS desactiva `pointer-events` en las tarjetas y, si se aplicara
+        // en el mousedown, el mouseup caería en la banda y el click normal
+        // nunca llegaría a la tarjeta (no reproducía desde Inicio).
+        el.classList.add("is-dragging");
+      }
       s.pendingLeft = s.startScroll - dx;
       if (s.raf !== null) return;
       if (typeof requestAnimationFrame !== "function") {
@@ -131,7 +136,6 @@ export function useDragScroll() {
     s.startX = e.clientX;
     s.startScroll = el.scrollLeft;
     s.pendingLeft = null;
-    el.classList.add("is-dragging");
   };
 
   // Captura (antes del onClick de la tarjeta): un arrastre no debe activar nada.

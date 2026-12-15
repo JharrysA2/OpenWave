@@ -158,6 +158,21 @@ class TestVideoFile:
         finally:
             p.unlink(missing_ok=True)
 
+    def test_video_sin_gzip_ni_identity(self, client):
+        p = VIDEO_DIR / "enc_vid.mp4"
+        p.write_bytes(b"0123456789")
+        try:
+            resp = client.get(
+                "/video/file/enc_vid",
+                headers={"Accept-Encoding": "gzip", "Range": "bytes=0-4"},
+            )
+            assert resp.status_code == 206
+            assert resp.content == b"01234"
+            assert resp.headers["content-length"] == "5"
+            assert "content-encoding" not in resp.headers
+        finally:
+            p.unlink(missing_ok=True)
+
     def test_sirve_rango_206(self, client):
         p = VIDEO_DIR / "rng_vid.mp4"
         p.write_bytes(b"0123456789")

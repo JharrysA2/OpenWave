@@ -53,14 +53,43 @@ function invalidateVolumeCache() {
   _cachedVolume = null;
 }
 
-// rAF con fallback (por si el entorno no lo provee, ej: algunos runners de test)
-const scheduleFrame =
-  typeof requestAnimationFrame === "function"
-    ? requestAnimationFrame.bind(globalThis)
-    : (cb) => setTimeout(() => cb(performance.now()), 16);
-
 //  Pure helpers — fuera del hook para evitar re-creación en cada render
 //  Rule: rerender-memo — funciones puras no necesitan estar dentro del hook
+
+/** ¿La página está oculta (otro escritorio/ventana minimizada)? */
+function isPageHidden() {
+  return typeof document !== "undefined" && document.visibilityState === "hidden";
+}
+
+/**
+ * Programa un paso del crossfade.
+ *
+ * Usa requestAnimationFrame para un fade suave a 60 fps cuando la ventana está
+ * visible, pero deja siempre un setTimeout de respaldo. Con la ventana oculta
+ * (otro escritorio/minimizada) WebKitGTK pausa rAF: sin este respaldo el fade
+ * se quedaba congelado con nextAudio.volume = 0, la canción siguiente avanzaba
+ * muda y solo se oía al volver a la app (ya avanzada).
+ */
+function scheduleFadeTick(cb) {
+  let done = false;
+  let rafId = null;
+  let timerId = null;
+  const run = () => {
+    if (done) return;
+    done = true;
+    if (rafId !== null && typeof cancelAnimationFrame === "function") {
+      try {
+        cancelAnimationFrame(rafId);
+      } catch {}
+    }
+    if (timerId !== null) clearTimeout(timerId);
+    cb();
+  };
+  if (typeof requestAnimationFrame === "function") {
+    rafId = requestAnimationFrame(run);
+  }
+  timerId = setTimeout(run, 50);
+}
 
 // Con el ajuste "Recomendar canciones similares" activo: si quedan ≤ N
 // canciones por debajo de la actual, se rellena el final con más abajo.
@@ -112,8 +141,8 @@ export function usePlayer(
     setCrossfadeDuration(initialCrossfade);
   }, [initialCrossfade]);
   // Sueño profundo de la app (≥15 s con la ventana oculta): fuera del provider
-  // (tests) el default del contexto es sleeping:false → sin cambios.
-  const { sleeping } = usePerformance();
+  // (tests) el default del contexto es sleeping:false/visible:true → sin cambios.
+  const { sleeping, visible } = usePerformance();
 
   // Persistir cola en localStorage (validada al cargar).
   useEffect(() => {
@@ -588,12 +617,12 @@ export function usePlayer(
           currentAudio.volume = Math.max(0, volumeRef.current * fadeOut);
           nextAudio.volume = volumeRef.current * fadeIn;
           if (progress < 1) {
-            scheduleFrame(step);
+            scheduleFadeTick(step);
           } else {
             resolve();
           }
         };
-        scheduleFrame(step);
+        scheduleFadeTick(step);
       });
 
       // Fade abortado → cancelCrossfade ya restauró el estado → salir.
@@ -1417,6 +1446,9 @@ export function usePlayer(
 
   useEffect(() => {
     if (crossfadeDuration <= 0 || !isPlaying || !currentSong?.videoId || duration <= 0) return;
+    // Ventana oculta (otro escritorio/minimizada): no adelantar el crossfade;
+    // la canción termina y handleSongEnded lanza la siguiente a volumen normal.
+    if (!visible) return;
     if (crossfadeActiveRef.current) return;
 
     // repeat-one: no hay "siguiente" que mezclar — el replay lo maneja
@@ -1436,6 +1468,13 @@ export function usePlayer(
 
     const checkProgress = () => {
       timer = null;
+
+      // Si el documento quedó hidden sin re-render (cambio de escritorio),
+      // esperar en vez de lanzar un crossfade cuyo rAF puede estar pausado.
+      if (isPageHidden()) {
+        timer = setTimeout(checkProgress, 1000);
+        return;
+      }
 
       const currentTime = progressRef.current;
       const timeLeft = currentTime > 0 && duration > 0 ? duration - currentTime : Infinity;
@@ -1461,7 +1500,15 @@ export function usePlayer(
 
     timer = setTimeout(checkProgress, 300);
     return () => clearTimeout(timer);
-  }, [crossfadeDuration, isPlaying, currentSong?.videoId, duration, repeatMode, spawnCrossfade]);
+  }, [
+    crossfadeDuration,
+    isPlaying,
+    currentSong?.videoId,
+    duration,
+    repeatMode,
+    spawnCrossfade,
+    visible,
+  ]);
 
   const handlePrev = useCallback(() => {
     // Cancelar crossfade activo si el usuario retrocede manualmente.

@@ -586,6 +586,13 @@ cristal normal (`backdrop-filter: blur(10px)` en capa de fondo separada).
   `WEBKIT_SKIA_ENABLE_CPU_RENDERING=1` todas se pintan y el compositor sigue
   acelerado. `main.rs` activa esa variable si detecta una GPU AMD, salvo que
   la persona ya la haya fijado.
+- **Siguiente canción en segundo plano (2026-12-15)**: con crossfade activo el
+  fade usaba solo `requestAnimationFrame`; WebKitGTK lo pausa con la ventana
+  oculta (otro escritorio), así que la siguiente canción se quedaba a
+  `volume = 0`, avanzaba muda y solo sonaba al volver a la app. Cada paso del
+  fade lleva ahora un `setTimeout` de respaldo (50 ms) y el monitor no inicia
+  el crossfade con la página/ventana oculta: al terminar la canción,
+  `handleSongEnded` lanza la siguiente a volumen normal.
 - **Clic en canciones de Inicio y barra de progreso (2026-12-15)**:
   `useDragScroll` añadía `.is-dragging` en `mousedown`; esa clase aplica
   `pointer-events: none` a `.ow-card`, así que el `mouseup` caía en la banda y

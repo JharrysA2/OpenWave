@@ -407,6 +407,81 @@ describe("usePlayer", () => {
     mockFetch.mockRestore();
   });
 
+  it("crossfade completa aunque requestAnimationFrame esté pausado (ventana oculta)", async () => {
+    // En segundo plano WebKitGTK pausa rAF: el fade debe avanzar por el
+    // setTimeout de respaldo y no quedarse con nextAudio.volume = 0.
+    const rafOriginal = globalThis.requestAnimationFrame;
+    const cafOriginal = globalThis.cancelAnimationFrame;
+    globalThis.requestAnimationFrame = () => 1;
+    globalThis.cancelAnimationFrame = () => {};
+    const mockFetch = mockStreamFetch();
+    try {
+      const { result } = renderHook(() => usePlayer(null, [], 0.4));
+      const songA = { videoId: "cfBgA", title: "Song A", duration: 200 };
+      const songB = { videoId: "cfBgB", title: "Song B", duration: 200 };
+      result.current.audioRef.current = createMockAudio(200);
+      result.current.nextAudioRef.current = createMockAudio(200);
+
+      await act(async () => {
+        await result.current.playSong(songA);
+        result.current.setQueue([songA, songB]);
+        result.current.setQueueIndex(0);
+        result.current.setCurrentSong(songA);
+        result.current.setDuration(200);
+        result.current.progressRef.current = 199.45; // timeLeft 0.55
+        result.current.setIsPlaying(true);
+      });
+
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 1600));
+      });
+
+      expect(result.current.currentSong?.videoId).toBe("cfBgB");
+      expect(result.current.crossfadeActiveRef.current).toBe(false);
+      // El audio actual (ya B) quedó con volumen audible, no en 0.
+      expect(result.current.audioRef.current.volume).toBeCloseTo(0.7);
+    } finally {
+      globalThis.requestAnimationFrame = rafOriginal;
+      globalThis.cancelAnimationFrame = cafOriginal;
+      mockFetch.mockRestore();
+    }
+  });
+
+  it("no adelanta el crossfade con la página oculta (otro escritorio)", async () => {
+    Object.defineProperty(document, "visibilityState", {
+      value: "hidden",
+      configurable: true,
+    });
+    const mockFetch = mockStreamFetch();
+    try {
+      const { result } = renderHook(() => usePlayer(null, [], 1));
+      const songA = { videoId: "cfHidA", title: "Song A", duration: 200 };
+      const songB = { videoId: "cfHidB", title: "Song B", duration: 200 };
+      result.current.audioRef.current = createMockAudio(200);
+      result.current.nextAudioRef.current = createMockAudio(200);
+
+      await act(async () => {
+        await result.current.playSong(songA);
+        result.current.setQueue([songA, songB]);
+        result.current.setQueueIndex(0);
+        result.current.setCurrentSong(songA);
+        result.current.setDuration(200);
+        result.current.progressRef.current = 199.2;
+        result.current.setIsPlaying(true);
+      });
+
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 700));
+      });
+
+      expect(result.current.crossfadeActiveRef.current).toBe(false);
+      expect(result.current.currentSong?.videoId).toBe("cfHidA");
+    } finally {
+      delete document.visibilityState;
+      mockFetch.mockRestore();
+    }
+  });
+
   it("crossfade should NOT start when playSong is running (B3 mutex)", async () => {
     // Verifica el mutex de B3: spawnCrossfade no inicia un crossfade si
     // crossfadePendingRef está activo (es decir, si playSong está corriendo).

@@ -98,6 +98,9 @@ proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/spec/v2.0.
 
 ## Interno
 
+### Limpieza
+- Comentarios revisados en el código, tests y configuración tocados por la rama: sin notas internas ni emojis, solo explicaciones breves de lógica no obvia. Sin cambios funcionales.
+
 ### Empaquetado
 - Paquete Arch `openwave 1.3.2-38` (`packaging/arch/openwave-1.3.2-38-x86_64.pkg.tar.zst`, 146,18 MiB, 9990 ficheros). SHA-256: `2a46e13ddae603b78862d545aa5562408e5eea30c2989fe251d405d7fc4fad17`. Mueve el botón de ocultar/mostrar portada de Letras a la esquina superior izquierda, encima de la portada (misma posición/esquina que la sidebar), fuera del grupo de botones superiores derechos; no cambia la versión de la app.
 - Paquete Arch `openwave 1.3.2-37` (`packaging/arch/openwave-1.3.2-37-x86_64.pkg.tar.zst`, 146,17 MiB, 9990 ficheros). SHA-256: `3c8239db00a9f9e236a18780d97276b3259eb136d661183672f009eab0643298`. Letras: el ojo oculta toda la letra en Cine (sin `visibility` inline en palabras reveladas), panel de portada retráctil con botón chevron de la sidebar en Lista/Cine y oculto por defecto, y player bar/botones superiores se desvanecen a los 3 s de inactividad con hold en modales/popups; no cambia la versión de la app.

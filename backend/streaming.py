@@ -491,7 +491,7 @@ def _extract_audio_url_sync(
     quality = sanitize_quality(quality)
     key = _stream_key(video_id, quality)
 
-    # Intentar caché (salvo refresco forzado por un 403 del upstream)
+    # Usar caché salvo refresco forzado.
     if not force_refresh:
         cached_url, cached_headers = get_cached_url(key)
         if cached_url:
@@ -519,7 +519,7 @@ def _extract_audio_url_sync(
     try:
         errors = []
 
-        # 1. tv_embedded (rápido y fiable con el yt-dlp actual)
+        # 1. tv_embedded
         try:
             url, headers = _intento_url(video_id, "tv_embedded", quality)
             cache_url(key, url, headers)
@@ -529,7 +529,7 @@ def _extract_audio_url_sync(
             logger.warning("tv_embedded falló para %s: %s", video_id, e)
             errors.append(f"tv_embedded: {e}")
 
-        # 2. Default — client "android" (itag 18), fallback
+            # 2. Cliente por defecto
         #    Funciona anónimamente, no requiere cookies ni JS runtime, y sus
         #    URLs aceptan rangos completos (los demás clients dan 403).
         try:
@@ -604,10 +604,7 @@ async def upstream_range_stream(
             video_id, quality, force_refresh=force_refresh
         )
         req_headers = dict(base_headers or {})
-        # WebKitGTK pide el audio inicial SIN cabecera Range. Googlevideo
-        # responde 200 y estrangula la descarga progresiva (la canción tarda
-        # ~7 s en arrancar); con Range: bytes=0- responde 206 al instante y
-        # además queda seekable. Si el navegador ya mandó su rango, se respeta.
+        # WebKitGTK no manda Range al inicio; pedirlo evita el 200 lento.
         req_headers["Range"] = range_header or "bytes=0-"
         session = curl_requests.AsyncSession(impersonate="chrome")
         try:
@@ -619,9 +616,8 @@ async def upstream_range_stream(
             raise
         return session, resp
 
-    # Si el upstream rechaza la URL (típicamente 403 de una URL cacheada que
-    # ya expiró o un rango no permitido), se descarta la caché y se reintenta
-    # UNA vez con una URL fresca antes de caer al fallback por subproceso.
+        # Ante 403/410 de una URL cacheada, invalidar y reintentar una vez.
+
     try:
         session, resp = await _abrir(force_refresh=False)
     except Exception:

@@ -85,9 +85,7 @@ export function PerformanceProvider({ children }) {
     return () => clearTimeout(timer);
   }, [visible, pauseHidden]);
 
-  // Si la ventana vuelve a ser visible, el sueño profundo se limpia en el
-  // mismo render que las clases del root (sin esperar otro efecto): evita
-  // que un componente se remonte con `sleeping` aún true.
+  // Limpiar sleeping en el mismo render al volver a ser visible.
   const activeSleeping = sleeping && !visible && pauseHidden;
 
   const flags = useMemo(() => {

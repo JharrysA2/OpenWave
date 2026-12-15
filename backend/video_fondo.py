@@ -440,8 +440,7 @@ def calidad_suficiente(video_id: str, max_alto: int | None = None) -> bool:
             return False
         edad = time.time() - ruta.stat().st_mtime
     except OSError:
-        # El fichero desapareció o no se puede leer: no dar por bueno un
-        # vídeo que el <video> recibiría como 404.
+        # Fichero ilegible o ausente.
         return False
     return edad < _REINTENTO_SEG and not _cookies_nuevas_tras(ruta)
 
@@ -872,8 +871,7 @@ def _resolver_desfase(
     if guardado is not None:
         return guardado
     if desajuste is None and usar_oficial and fuente_id != video_id:
-        # No se pudo comparar duraciones: no congelar un 0 como si estuviera
-        # medido; el caller lo trata como no medible en este intento.
+        # No se pudo medir el desfase en este intento.
         return None
     if (
         not usar_oficial

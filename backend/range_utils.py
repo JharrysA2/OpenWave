@@ -90,10 +90,7 @@ def range_file_response(
             media_type="application/json",
         )
     total = os.path.getsize(path)
-    # Sin Content-Encoding: WebKitGTK/GStreamer trata las respuestas de audio
-    # con `Content-Encoding: identity` como un stream sin duración acotada (la
-    # duración crece con lo buffereado y la barra no avanza). El
-    # GZipMiddleware selectivo de main.py excluye /stream/ y /video/file/.
+    # Sin Content-Encoding: identity, que en WebKitGTK rompe la duración del audio.
     common = {"Accept-Ranges": "bytes"}
 
     rng = parse_range(range_header, total)

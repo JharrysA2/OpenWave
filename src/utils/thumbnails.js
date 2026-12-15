@@ -201,12 +201,7 @@ export function withHDThumbnails(song) {
 
 // Consumo en UI (MusicCover)
 
-/**
- * Candidatos de portada con su ancho, ordenados de mayor a menor.
- * Misma lógica que getCoverSources pero conserva los anchos para que el
- * componente elija una resolución acorde al tamaño real de la card (evita
- * bajar 2048×2048 en tarjetas de 180 px).
- */
+/** URLs de portada con su ancho, ordenadas de mayor a menor. */
 export function getCoverCandidates({ thumbnails, src } = {}) {
   if (Array.isArray(thumbnails) && thumbnails.length) {
     const list = thumbnails
@@ -216,8 +211,7 @@ export function getCoverCandidates({ thumbnails, src } = {}) {
         width: t.width || 0,
         local: Boolean(t.local || /\/music\/covers\//.test(t.url)),
       }));
-    // La portada local (canción descargada) manda siempre: es la única que
-    // existe sin conexión y evita pedir antes una remota que va a fallar.
+    // La portada local siempre va primero.
     const locales = list.filter((c) => c.local);
     const remotas = list.filter((c) => !c.local).sort((a, b) => (b.width || 0) - (a.width || 0));
     return [...locales, ...remotas];

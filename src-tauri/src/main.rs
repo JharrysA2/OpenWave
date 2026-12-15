@@ -24,9 +24,7 @@ fn main() {
     app_lib::run();
 }
 
-/// true si hay una GPU del vendor/driver indicado en `/sys/class/drm`.
-/// Se mira todo el árbol: en equipos híbridos aparecen ambas GPU aunque solo
-/// una pinte la sesión.
+/// Detecta una GPU por vendor o driver en `/sys/class/drm`.
 #[cfg(target_os = "linux")]
 fn hay_gpu_con(vendor_objetivo: &str, drivers: &[&str]) -> bool {
     let Ok(entradas) = std::fs::read_dir("/sys/class/drm") else {
@@ -55,13 +53,13 @@ fn hay_gpu_con(vendor_objetivo: &str, drivers: &[&str]) -> bool {
     false
 }
 
-/// true si hay un GPU NVIDIA en el sistema (vendor `0x10de` o driver `nvidia`).
+/// Detecta GPU NVIDIA.
 #[cfg(target_os = "linux")]
 fn hay_gpu_nvidia() -> bool {
     hay_gpu_con("0x10de", &["nvidia"])
 }
 
-/// true si hay un GPU AMD (vendor `0x1002` o driver `amdgpu`/`radeon`).
+/// Detecta GPU AMD.
 #[cfg(target_os = "linux")]
 fn hay_gpu_amd() -> bool {
     hay_gpu_con("0x1002", &["amdgpu", "radeon"])
@@ -100,33 +98,8 @@ fn sesion_wayland() -> Option<bool> {
     None
 }
 
-/// Workarounds de WebKitGTK, ANTES de crear la ventana: el proceso de UI y el
-/// `WebKitWebProcess` hijo heredan el entorno.
-///
-///  - **Todas las GPUs**: en WebKitGTK 2.54.1 el compositor TextureMapper
-///    (`WEBKIT_USE_SKIA_FOR_COMPOSITION=0`) deja parches al recomponer el
-///    `backdrop-filter`. Se usa Skia, que lo compone limpio. El flash de un
-///    frame al montar overlays con animación de opacidad se evita apagando esas
-///    animaciones de entrada en Linux (`html.ow-linux` en index.html); el
-///    resto de animaciones sigue.
-///  - **Todas las GPUs/Gestor de ventanas**: `WEBKIT_DMABUF_RENDERER_FORCE_SHM=1`
-///    mantiene el compositor acelerado (Skia por defecto) pero fuerza el
-///    transporte de buffers por memoria compartida. Evita la ruta DMA-BUF
-///    cero-copia, que en WebKitGTK 2.54 deja frames parciales/cortados al
-///    hacer scroll o provoca errores Wayland con NVIDIA. No se usa
-///    `WEBKIT_DISABLE_DMABUF_RENDERER=1`: en 2.54 deja el renderer sin
-///    transporte y tira de pintado CPU completo (mucho más lento).
-///  - **AMD con Mesa**: el pintado GPU de Skia en WebKitGTK 2.54.3 deja en
-///    negro la mayoría de imágenes raster (portadas) hasta hacer scroll; el
-///    problema desaparece con el rasterizado CPU de Skia
-///    (`WEBKIT_SKIA_ENABLE_CPU_RENDERING=1`), que mantiene el compositor GPU.
-///    Se activa solo si hay GPU AMD y respeta la variable si ya estaba puesta.
-///  - **NVIDIA + Wayland**: solo se apaga el sync explícito de NVIDIA, que
-///    presenta buffers sin inicializar (frames negros o basura al cambiar de
-///    pantalla).
-///
-/// Si la persona ya fijó alguna de las variables, no se toca nada (su
-/// configuración manda).
+/// Variables de entorno para WebKitGTK antes de crear la ventana.
+/// Si el usuario ya fijó alguna, se respeta.
 #[cfg(target_os = "linux")]
 fn aplicar_workarounds_webkit() {
     if std::env::var_os("WEBKIT_USE_SKIA_FOR_COMPOSITION").is_none() {

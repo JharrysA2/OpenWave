@@ -4,8 +4,7 @@ import { useState, useCallback, useRef, useEffect } from "react";
 
 export function useToast() {
   const [toasts, setToasts] = useState([]);
-  // Claves visibles y timers vivos: el dedup no crea timers huérfanos y al
-  // desmontar no queda ningún setState programado.
+  // Timers y claves activas para limpiar al desmontar.
   const shownRef = useRef(new Set());
   const timersRef = useRef(new Map());
 

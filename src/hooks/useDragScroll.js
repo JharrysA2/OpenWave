@@ -8,9 +8,7 @@ import { useEffect, useRef } from "react";
  * la rueda del ratón sigue scrolleando la página en vertical; shift+rueda y
  * trackpad ya van en horizontal nativos).
  *
- * El scrollLeft se agrupa por frame con requestAnimationFrame: varios
- * mousemove en el mismo frame solo provocan un scroll/pintado (antes cada
- * evento escribía scrollLeft y disparaba layout/paint de más en WebKitGTK).
+ * Agrupa scrollLeft por frame con requestAnimationFrame.
  *
  * Detalles que evitan regresiones:
  *  - Umbral de 5 px: un click normal (con su micro-movimiento) no se convierte
@@ -60,7 +58,6 @@ export function useDragScroll() {
 
     // Cierra el arrastre sin tocar `moved`: si el mouseup se perdió, el
     // click de cierre tampoco llegará y el siguiente mousedown lo resetea.
-    // Aplica el último desplazamiento pendiente para no perder el gesto.
     const terminar = () => {
       if (!s.active) return;
       cancelarFrame();
@@ -84,10 +81,7 @@ export function useDragScroll() {
       if (!s.moved) {
         if (Math.abs(dx) < DRAG_THRESHOLD_PX) return;
         s.moved = true;
-        // La clase solo se pone cuando el gesto ya es un arrastre real: en
-        // CSS desactiva `pointer-events` en las tarjetas y, si se aplicara
-        // en el mousedown, el mouseup caería en la banda y el click normal
-        // nunca llegaría a la tarjeta (no reproducía desde Inicio).
+        // Solo durante un arrastre real: en CSS desactiva pointer-events de las tarjetas.
         el.classList.add("is-dragging");
       }
       s.pendingLeft = s.startScroll - dx;
@@ -129,8 +123,7 @@ export function useDragScroll() {
         return;
       }
     }
-    // Solo un mousedown izquierdo válido reinicia el estado del gesto: un
-    // clic derecho/scrollbar no debe consumir el moved del arrastre anterior.
+    // Solo el botón izquierdo inicia un arrastre.
     s.moved = false;
     s.active = true;
     s.startX = e.clientX;

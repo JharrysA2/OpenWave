@@ -26,7 +26,6 @@ export function useEntityOptions({
   // { type: 'album'|'artist', entity, tracks: array|null, open: bool }
   const albumEsRef = useRef(new Set());
 
-  // Cerrar cualquier SSE de descarga de álbum al desmontar.
   useEffect(
     () => () => {
       for (const es of albumEsRef.current) {

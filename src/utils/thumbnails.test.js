@@ -325,7 +325,7 @@ describe("thumbnails — getCoverCandidates", () => {
     expect(cands[0].url).toContain("/music/covers/loc1.jpg");
     expect(cands[0].local).toBe(true);
     expect(cands.slice(1).every((c) => !c.local)).toBe(true);
-    // El resto sigue ordenado de mayor a menor
+    // El resto queda ordenado de mayor a menor.
     expect(cands[1].width).toBeGreaterThanOrEqual(cands[2].width);
   });
 });

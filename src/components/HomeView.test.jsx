@@ -116,10 +116,10 @@ describe("HomeView", () => {
   it("muestra Recientes desde el historial como fallback", async () => {
     const history = Array.from({ length: 8 }, (_, i) => song(`${i}`));
     renderHome({ history });
-    // Mientras quick-picks carga se muestra el esqueleto, no cards falsas
+    // Mientras quick-picks carga se muestra el esqueleto.
     expect(screen.getByTestId("skeleton-recents")).toBeInTheDocument();
     expect(screen.queryByText("Song 0")).not.toBeInTheDocument();
-    // El feed vino vacío → fallback historial una sola vez
+    // Feed vacío: fallback de historial una sola vez.
     expect(await screen.findByText("Recientes")).toBeInTheDocument();
     expect(screen.getAllByText("Song 0")).toHaveLength(1);
     expect(screen.getByText("Song 7")).toBeInTheDocument();
@@ -164,7 +164,7 @@ describe("HomeView", () => {
   it("muestra Para ti desde /home/for-you con su mix", async () => {
     mockFeed({ "/home/for-you": [song("fy1"), song("fy2"), song("fy3")] });
     renderHome();
-    // Mientras carga se ve el esqueleto de la sección, nunca su fallback
+    // Mientras carga se ve el esqueleto, no el fallback.
     expect(screen.getByTestId("skeleton-for-you")).toBeInTheDocument();
     expect(screen.queryByText("Song fy1")).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId("grid-for-you")).toBeInTheDocument());
@@ -238,8 +238,7 @@ describe("HomeView", () => {
       await act(async () => {
         await Promise.resolve();
       });
-      // Primer fallo (backend en frío): sigue el esqueleto, nada de fallback
-      // que luego se sustituya.
+      // Primer fallo: sigue el esqueleto, sin fallback.
       expect(screen.getByTestId("skeleton-recents")).toBeInTheDocument();
       expect(screen.queryByText("Recientes")).not.toBeInTheDocument();
       expect(screen.queryByText("Song 0")).not.toBeInTheDocument();
@@ -248,8 +247,7 @@ describe("HomeView", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(5_000 + 10_000 + 20_000 + 1_000);
       });
-      // Agotados los reintentos: respaldo local una sola vez; las secciones
-      // sin fallback no se pintan.
+      // Agotados los reintentos: respaldo local una vez.
       expect(screen.getByText("Recientes")).toBeInTheDocument();
       expect(screen.getByText("Song 0")).toBeInTheDocument();
       expect(screen.queryByTestId("skeleton-recents")).not.toBeInTheDocument();
@@ -295,8 +293,7 @@ describe("HomeView", () => {
       await act(async () => {
         await Promise.resolve();
       });
-      // Tras el primer timeout sigue cargando (esqueleto), sin dar la sección
-      // por fallida ni pintar un respaldo que luego cambiaría.
+      // Tras el primer timeout sigue cargando.
       expect(screen.queryByText("Tendencias")).not.toBeInTheDocument();
       expect(screen.getByTestId("skeleton-trending")).toBeInTheDocument();
       await act(async () => {
@@ -374,7 +371,7 @@ describe("HomeView", () => {
     expect(card).toHaveClass("ow-card");
     expect(card.style.contentVisibility ?? "").toBe("");
     expect(card.style.transition ?? "").toBe("");
-    // Hover por CSS con variables (sin handlers JS que muten estilos)
+    // Hover por CSS con variables, sin handlers JS.
     const baseBg = card.style.getPropertyValue("--ow-card-bg");
     const hoverBg = card.style.getPropertyValue("--ow-card-hover-bg");
     expect(baseBg).toBeTruthy();
@@ -420,7 +417,7 @@ describe("HomeView — bandas horizontales", () => {
     const history = Array.from({ length: 20 }, (_, i) => song(`${i}`));
     renderHome({ history });
 
-    // Para ti está cargando: esqueleto, ninguna card que luego se sustituya
+    // Para ti cargando: esqueleto, sin cards sustituibles.
     expect(screen.getByTestId("skeleton-for-you")).toBeInTheDocument();
     expect(screen.queryByTestId("grid-for-you")).not.toBeInTheDocument();
     expect(screen.queryByText("Song 18")).not.toBeInTheDocument();
@@ -459,8 +456,7 @@ describe("HomeView — bandas horizontales", () => {
     await waitFor(() =>
       expect(within(screen.getByTestId("grid-for-you")).getByText("Song fy1")).toBeInTheDocument(),
     );
-    // La banda de Recientes conserva exactamente el mismo nodo (sin key que
-    // cambie ni desmontaje/remontaje por la llegada de otra sección).
+    // Recientes no se remonta cuando llega otra sección.
     expect(screen.getByTestId("grid-recents")).toBe(recentsAntes);
   });
 

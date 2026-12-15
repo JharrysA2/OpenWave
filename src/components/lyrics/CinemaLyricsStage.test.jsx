@@ -111,8 +111,7 @@ describe("CinemaLyricsStage", () => {
     expect(screen.getByTestId("cinema-word-2")).toHaveTextContent("MI");
     expect(screen.getByTestId("cinema-word-3")).toHaveTextContent("INSTINTO");
     expect(screen.getByTestId("cinema-word-3")).toHaveClass("is-future");
-    // Sin visibility inline: las palabras heredan la visibilidad del panel
-    // (si el ojo oculta la letra, también se ocultan las ya reveladas).
+    // Las palabras heredan la visibilidad del panel.
     expect(screen.getByTestId("cinema-word-3").style.visibility).toBe("");
     expect(screen.getByTestId("cinema-word-5").style.visibility).toBe("");
     expect(screen.getByRole("button", { name: "Buscar: YO SIGO MI" })).toBeInTheDocument();

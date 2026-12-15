@@ -800,9 +800,7 @@ export const LAYOUTS = {
     boxShadow: `inset 0 1px 0 color-mix(in srgb, ${accentColor} 15%, transparent)`,
   }),
 
-  /** Tarjeta de álbum — geometría base; fondo/borde/hover salen de las
-   *  variables --ow-card-* y del CSS `.ow-card`/`.ow-card:hover` (sin
-   *  transiciones ni handlers JS por tarjeta durante el scroll). */
+  /** Geometría base de tarjeta de álbum; colores y hover vienen del CSS. */
   albumCard: {
     borderRadius: RADIUS.card,
     overflow: "hidden",

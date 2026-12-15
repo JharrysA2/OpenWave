@@ -2,13 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 export const CURSOR_IDLE_MS = 3000;
 
-/**
- * Detecta inactividad del cursor/teclado mientras `enabled` esté activo.
- *
- * Devuelve `true` cuando pasan `delay` ms sin movimiento ni interacción. Con
- * `hold` (modal/popup/arrastre) no se oculta y se mantiene visible. Al
- * desactivarse limpia listeners y timer y vuelve a visible al instante.
- */
+// Devuelve true tras `delay` ms sin actividad; `hold` mantiene el chrome visible.
 export function useCursorIdle(enabled, delay = CURSOR_IDLE_MS, hold = false) {
   const [idle, setIdle] = useState(false);
   const timerRef = useRef(null);

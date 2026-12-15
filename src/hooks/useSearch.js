@@ -22,12 +22,11 @@ export function useSearch(initialTab = "music") {
 
   const searchInputRef = useRef(null);
   const searchTimeoutRef = useRef(null);
-  // Cada búsqueda tiene token: una respuesta lenta de una consulta anterior
-  // (o de antes de vaciar el campo) no puede pisar los resultados actuales.
+  // Token por búsqueda para descartar respuestas viejas.
   const searchReqRef = useRef(0);
   const videoReqRef = useRef(0);
 
-  // Al desmontar: sin timers colgados ni setState de búsquedas en vuelo.
+  // Limpiar timers y peticiones en vuelo al desmontar.
   useEffect(
     () => () => {
       if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
@@ -107,16 +106,13 @@ export function useSearch(initialTab = "music") {
     }
   }, []);
 
-  // Manejador del input con debounce de 300 ms (lanza canciones y videos en
-  // paralelo). El botón/Enter de SearchView también llama a este handler.
-  // Rule: async-parallel — Promise.allSettled para operaciones independientes
+  // Debounce de 300 ms; lanza canciones y vídeos en paralelo.
 
   const handleSearchChange = useCallback(
     (value) => {
       setQuery(value);
       if (!value.trim()) {
-        // Invalida también lo que esté en vuelo: no puede repoblar la vista
-        // después de vaciar el buscador.
+        // Invalidar búsquedas en vuelo al vaciar el campo.
         searchReqRef.current += 1;
         videoReqRef.current += 1;
         setResults([]);

@@ -301,17 +301,7 @@ fn log_app_handle(app: &tauri::AppHandle, mensaje: &str) {
     log_app_state(&app.state::<BackendState>(), mensaje);
 }
 
-/// WebKitGTK 2.54 repinta solo las regiones «dañadas» de cada frame. En una
-/// ventana con scrollers anidados, backdrop-filter o animaciones de opacidad
-/// esa optimización deja zonas con el frame anterior: el webview deja de
-/// reflejar los cambios (tarjetas, barra, «Ahora suena») aunque la app siga
-/// funcionando por dentro. Se apagan las dos mitades del daño: la composición
-/// por regiones del proceso web (`UseDamagingInformationForCompositing`) y la
-/// propagación de esas regiones a GTK (`PropagateDamagingInformation`). Skia
-/// sigue activo porque es quien compone bien el blur del player bar.
-///
-/// La API de features se busca en caliente para no romper el arranque con
-/// WebKitGTK anteriores a 2.42.
+/// Desactiva la composición por daños de WebKitGTK 2.54, que deja regiones sin repintar.
 #[cfg(target_os = "linux")]
 fn desactivar_composicion_por_danos(window: &tauri::WebviewWindow) {
     const FEATURES: [&str; 2] = [
@@ -328,8 +318,7 @@ fn desactivar_composicion_por_danos(window: &tauri::WebviewWindow) {
         };
         let mut apagadas = Vec::new();
         for feature in FEATURES {
-            // SAFETY: `settings` vive hasta el final de la llamada y estamos
-            // en el hilo GTK que lo posee.
+            // SAFETY: settings vive durante la llamada, en el hilo GTK.
             let desactivada =
                 unsafe { webkit_features::desactivar(settings.as_ptr().cast(), feature) };
             if desactivada {
@@ -350,9 +339,7 @@ fn desactivar_composicion_por_danos(window: &tauri::WebviewWindow) {
     }
 }
 
-/// Envoltorio mínimo de la API de features de WebKitGTK (2.42+). Se resuelve
-/// con `dlsym` para que el binario siga arrancando en sistemas con una versión
-/// anterior que no tenga esos símbolos.
+/// Busca la API de features con dlsym para tolerar versiones antiguas.
 #[cfg(target_os = "linux")]
 mod webkit_features {
     use std::ffi::{c_char, c_int, c_void, CStr};
@@ -366,15 +353,11 @@ mod webkit_features {
 
     unsafe fn simbolo<T>(nombre: &CStr) -> Option<T> {
         let direccion = libc::dlsym(libc::RTLD_DEFAULT, nombre.as_ptr());
-        // SAFETY: quien llama nombra una función de WebKitGTK con firma `T`.
+        // SAFETY: el llamador garantiza la firma de la función.
         (!direccion.is_null()).then(|| std::mem::transmute_copy(&direccion))
     }
 
-    /// Apaga `identificador` en `settings`. Devuelve `true` solo si la feature
-    /// existe en esta versión de WebKitGTK y quedó desactivada.
-    ///
-    /// # Safety
-    /// `settings` debe apuntar a un `WebKitSettings` vivo.
+    /// Desactiva una feature de WebKitGTK; requiere un `WebKitSettings` vivo.
     pub unsafe fn desactivar(settings: *mut c_void, identificador: &str) -> bool {
         let (Some(todas), Some(longitud), Some(obtener), Some(liberar), Some(id), Some(activar)) = (
             simbolo::<Todas>(c"webkit_settings_get_all_features"),
@@ -404,13 +387,7 @@ mod webkit_features {
     }
 }
 
-/// Fuerza a WebKitGTK a re-evaluar la visibilidad de la página cuando el
-/// documento se queda en `hidden` con la ventana realmente visible (pasa en
-/// Linux al volver de otro espacio de trabajo). WebKit deja de producir
-/// frames aunque la app siga viva: el audio suena, la cola se guarda, pero
-/// la interfaz se queda con el último frame pintado. Un ciclo síncrono
-/// unmap/map del WebView dispara `webkitWebViewBaseUpdateVisibility` sin
-/// tocar la ventana ni destruir la página.
+/// Fuerza a WebKitGTK a reevaluar la visibilidad cuando el documento queda hidden.
 #[cfg(target_os = "linux")]
 #[tauri::command]
 fn reactivar_webview(window: tauri::WebviewWindow) -> Result<(), String> {
@@ -875,8 +852,7 @@ fn migrar_si_hace_falta(data_dir: &Path) -> Option<Vec<PathBuf>> {
             ),
         ),
         Err(e) => {
-            // Sin la fase crítica (BD/WAL) no se lanza la de carpetas ni se
-            // escribe el marcador: el próximo arranque lo reintenta.
+            // Si falla la fase crítica, no escribir el marcador para reintentar.
             log_app(
                 data_dir,
                 &format!("no se pudieron migrar los datos antiguos: {e}"),
@@ -1089,10 +1065,7 @@ pub fn run() {
 
             #[cfg(target_os = "linux")]
             {
-                // WebKitGTK 2.54 repinta solo las regiones dañadas; con
-                // scrollers anidados (bandas de Inicio) o blur eso deja el
-                // webview congelado en el último frame. Se apaga antes de
-                // que el frontend empiece a pintar.
+                // Desactivar la composición por daños antes de montar la UI.
                 desactivar_composicion_por_danos(&window);
 
                 // Solo en paquetes instalados: Hyprland no necesita marco y

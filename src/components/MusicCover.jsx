@@ -3,12 +3,7 @@ import { API } from "../constants";
 import { Ic } from "../icons/Icons";
 import { getCoverCandidates, getCoverSources } from "../utils/thumbnails";
 
-/**
- * Elige el candidato inicial según el tamaño visible de la portada.
- * Busca el más pequeño que cubra 2× el tamaño de display (densidad retina);
- * si ninguno llega, usa el mayor. Así una card de 180 px pide 576 px y no
- * descarga/decodifica un JPEG de 2048×2048 por cada tarjeta.
- */
+/** Densidad de pantalla limitada a 2. */
 function coverPixelRatio() {
   const raw =
     typeof window !== "undefined" && typeof window.devicePixelRatio === "number"
@@ -19,10 +14,9 @@ function coverPixelRatio() {
 
 function pickInitialIndex(candidates, displaySize, pixelRatio = 1) {
   if (candidates.length <= 1) return 0;
-  // La portada local de una canción descargada va primero y se usa tal cual.
+  // La portada local va primero.
   if (candidates[0]?.local) return 0;
-  // Pide píxeles reales para la densidad de pantalla (1x/2x), no 2x fijos:
-  // una card de 180 px en 1x usa 226 px en vez de 576/2048.
+  // Elegir el ancho acorde al tamaño visible y la densidad.
   const target = Math.max(96, Math.round((displaySize || 176) * pixelRatio));
   for (let i = candidates.length - 1; i >= 0; i--) {
     if ((candidates[i].width || 0) >= target) return i;
@@ -30,17 +24,7 @@ function pickInitialIndex(candidates, displaySize, pixelRatio = 1) {
   return 0;
 }
 
-/**
- * Imagen interna. Vive dentro de un componente con `key` estable por
- * fuente+tamaño: así un cambio de canción reinicia el fallback sin un
- * useEffect que pueda pisar un onLoad ya ocurrido (bug de portadas negras:
- * la imagen venía de caché, load ponía loaded=true y el effect de montaje lo
- * volvía a false dejándola en opacity:0 para siempre).
- *
- * La imagen principal NUNCA se oculta por estado: se pinta en cuanto el motor
- * la decodifica. Detrás queda una miniatura pequeña como placeholder (sin
- * filter blur en Linux) para que nunca haya un hueco negro.
- */
+/** Imagen con fallback de candidatos; se remonta al cambiar la fuente. */
 const CoverImage = memo(function CoverImage({
   thumbnails,
   src,
@@ -58,15 +42,12 @@ const CoverImage = memo(function CoverImage({
   const [failed, setFailed] = useState(false);
   const [useProxy, setUseProxy] = useState(false);
 
-  // Orden de intentos: primero la resolución adecuada, luego el resto
-  // (menores primero para no disparar otra 2048 si basta una más ligera).
+  // Primero la resolución elegida; el resto de menor a mayor.
   const orderedCandidates = useMemo(() => {
     if (candidates.length <= 1) return candidates;
     const start = pickInitialIndex(candidates, displaySize, pixelRatio);
     const selected = candidates[start];
     if (!selected) return candidates;
-    // Fallback: primero la elegida y luego el resto de menor a mayor para no
-    // saltar a una 2048px si falla una miniatura (ni en el primer intento).
     const rest = candidates
       .filter((_, index) => index !== start)
       .sort((a, b) => (a.width || 0) - (b.width || 0));
@@ -124,9 +105,7 @@ const CoverImage = memo(function CoverImage({
       }}
       className={className}
     >
-      {/* Placeholder ligero: miniatura pequeña detrás de la principal.
-          En Linux va sin filter blur ni transform (Skia 2.54 tiene un flash
-          conocido al terminar animaciones de opacidad sobre filtros). */}
+      {/* Miniatura de respaldo detrás de la imagen principal. */}
       {showPlaceholder && (
         <img
           className="ow-cover-blur"
@@ -150,12 +129,7 @@ const CoverImage = memo(function CoverImage({
         />
       )}
 
-      {/* Imagen principal: visible siempre que el navegador la pinte, sin
-          opacity gating por React (evita portadas negras por carreras de
-          onLoad/useEffect con imágenes en caché). */}
-      {/* Una sola URL elegida por tamaño/densidad, SIN srcset/sizes:
-          WebKitGTK 2.54 aplica srcset antes de sizes (bug 276586) y arranca
-          bajando la variante mayor (2048px) aunque la card sea de 180px. */}
+      {/* URL única por tamaño/densidad, sin srcset. */}
       <img
         className="ow-cover-img"
         key={displaySrc}
@@ -195,8 +169,7 @@ const MusicCover = memo(function MusicCover({
   priority = false,
   eager = false,
 }) {
-  // Clave estable de la fuente: al cambiar de portada se remonta CoverImage
-  // con estado limpio (sin reset en effect tras el primer render).
+  // Remontar CoverImage si cambia la fuente o el tamaño.
   const stableKey =
     Array.isArray(thumbnails) && thumbnails.length
       ? (thumbnails.find((t) => (t.width || 0) >= 226) || thumbnails[thumbnails.length - 1])?.url ||

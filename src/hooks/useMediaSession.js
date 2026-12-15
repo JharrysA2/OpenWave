@@ -92,7 +92,7 @@ export function useMediaSession({
         const cur = navigator.mediaSession;
         if (cur) cur.metadata = null;
       } catch {
-        /* motor sin metadata */
+        /* sin metadata */
       }
     };
   }, [currentSong]);
@@ -116,8 +116,7 @@ export function useMediaSession({
     const guarded = (fn, ...args) => {
       try {
         const result = fn(...args);
-        // handleNext/handlePrev son async: un rechazo tampoco debe quedar
-        // como promesa suelta en el handler del SO.
+        // Evitar promesas rechazadas sin capturar desde los handlers del SO.
         if (result && typeof result.then === "function") result.catch(() => {});
       } catch {
         // Acción llegada con la app en un estado transitorio (stream cargando):
@@ -185,9 +184,7 @@ export function useMediaSession({
     let lastSync = 0;
     const sync = (force = false) => {
       const now = Date.now();
-      // timeupdate llega 4×/s: máximo 1/s; los eventos discretos (pause,
-      // seeked, loadedmetadata) siempre se aplican para no dejar la
-      // posición del SO obsoleta al pausar o buscar.
+      // Limitar timeupdate a 1/s; los eventos discretos se aplican siempre.
       if (!force && now - lastSync < 1000) return;
       const l = latest.current;
       const a = l.audioRef && l.audioRef.current;

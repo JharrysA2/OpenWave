@@ -99,8 +99,7 @@ function AppInner() {
     () => new Set((downloads || []).map((d) => d.videoId || d.video_id)),
     [downloads],
   );
-  // Descarga automática: refresca la lista de descargas al completarse una
-  // canción para que Descargas/PlaylistView/cola reflejen el MP3 local.
+  // Refrescar Descargas y la cola al completar una descarga automática.
   const handleAutoDownloaded = useCallback(() => {
     refreshDownloads();
   }, [refreshDownloads]);
@@ -200,8 +199,7 @@ function AppInner() {
     () => typeof window !== "undefined" && window.innerWidth >= 1280,
   );
 
-  // En la pantalla de Letras (Lista o Cine), player bar y botones superiores
-  // se desvanecen tras 3 s sin mover el cursor; cualquier movimiento los trae.
+  // En Letras, ocultar el chrome tras 3 s sin actividad del cursor.
   const lyricsChromeHidden = useCursorIdle(lyricsOpen, 3000, lyricsChromeHold);
 
   // Temporizador de apagado (Ajustes → Reproductor y sonido)
@@ -313,9 +311,7 @@ function AppInner() {
       // Suprimir errores durante ventana de reintento proxy
       // (la URL directa de YouTube falla, pero el proxy del backend funciona)
       if (proxyRetryRef?.current) return;
-      // Errores de reproducción visibles (petición): primero se intenta
-      // recuperar la canción en la misma posición (MP3 local o proxy que
-      // refresca la URL); solo si falla se muestra el aviso flotante.
+      // Intentar recuperar la reproducción antes de mostrar el error.
       console.warn(`[audio] playback error (code=${code})`);
       if (typeof recoverPlayback === "function") {
         Promise.resolve(recoverPlayback())
@@ -573,8 +569,7 @@ function AppInner() {
 
   const handleCloseSettings = useCallback(() => setShowSettingsPanel(false), []);
 
-  // El crossfade de la barra y de Ajustes comparte estado y persiste en
-  // settings.crossfade (antes solo vivía en el hook y se perdía al reiniciar).
+  // Mantener sincronizado el crossfade entre la barra y Ajustes.
   const handleCrossfadeDurationChange = useCallback(
     (value) => {
       setCrossfadeDuration(value);
@@ -584,7 +579,7 @@ function AppInner() {
   );
 
   const handleClearDownloads = useCallback(async () => {
-    // Limpiar la UI solo si el backend confirma: si falla, no divergen.
+    // Limpiar la UI solo si el backend confirma.
     const ok = await api.deleteDownloads(toast);
     if (!ok) return;
     setDownloads([]);

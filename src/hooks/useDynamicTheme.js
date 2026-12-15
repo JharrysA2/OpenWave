@@ -78,9 +78,7 @@ export function useDynamicTheme({ settings, currentSong }) {
   const [extractedTheme, setExtractedTheme] = useState(null);
   const colorFetchIdRef = useRef(0);
 
-  // El acento se aplica sin transición global (evita recálculo de todo el
-  // árbol en cada cambio de canción). Se conserva la variable por si algún
-  // control quiere usarla en su propia transición local.
+  // Sin transición global del acento para no recalcular todo el árbol.
   const cfTransitionSpeed = useMemo(() => {
     const speed = settings.colorTransitionSpeed ?? 0.2;
     return speed === 0 ? "0s" : `${speed}s`;
@@ -207,7 +205,7 @@ export function useDynamicTheme({ settings, currentSong }) {
 
       tryLoad(thumbUrl, false);
     }
-    // Al cambiar de canción/desmontar, invalida cualquier imagen en vuelo.
+    // Invalidar cargas en vuelo al cambiar de canción o desmontar.
     return () => {
       if (colorFetchIdRef.current === fetchId) colorFetchIdRef.current += 1;
     };

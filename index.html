@@ -176,8 +176,7 @@
       .home-shelf.is-dragging * {
         cursor: grabbing !important;
       }
-      /* Durante el arrastre las tarjetas no reciben hover: evita cambiar
-         estilos de decenas de cards mientras el scroller se mueve. */
+      /* Sin hover en tarjetas durante el arrastre. */
       .home-shelf.is-dragging .ow-card,
       .home-shelf.is-dragging .ow-row {
         pointer-events: none;
@@ -334,8 +333,7 @@
       html.ow-linux * {
         overflow-anchor: none !important;
       }
-      /* Hover de tarjetas por CSS (sin handlers JS que muten estilos ni
-         re-rendericen React mientras el puntero cruza cards al hacer scroll). */
+      /* Hover de tarjetas por CSS. */
       .ow-card {
         background: var(--ow-card-bg, #1a1c1c);
         border: 1px solid var(--ow-card-border, rgba(255, 255, 255, 0.06));
@@ -357,7 +355,6 @@
         filter: none !important;
         transform: none !important;
       }
-      /* Fuera de Linux se conserva el placeholder difuminado original. */
       html:not(.ow-linux) .ow-cover-blur {
         filter: blur(8px) saturate(0.8) brightness(1.05);
         transform: scale(1.12);

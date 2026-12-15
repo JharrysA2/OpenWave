@@ -59,7 +59,7 @@ export function useLibrary() {
   // Refs espejo para que toggleLike no dependa de closures obsoletas
   const likedRef = useRef(liked);
   const likedMetaRef = useRef(likedMeta);
-  // Token de carga: un refresco viejo no puede pisar al más reciente.
+  // Evitar que una carga vieja pise a la más reciente.
   const loadReqRef = useRef(0);
   useEffect(() => {
     likedRef.current = liked;
@@ -162,10 +162,7 @@ export function useLibrary() {
     writeJson(LIKED_META_KEY, meta);
   }, []);
 
-  /**
-   * Quitar de «Me gusta» de forma idempotente (si no estaba, no lo añade):
-   * persiste tanto los ids como los metadatos, igual que toggleLike.
-   */
+  /** Quita un me gusta y persiste ids y metadatos; no hace nada si no estaba. */
   const removeLike = useCallback((videoId) => {
     if (!videoId) return false;
     const had = likedRef.current.has(videoId);
@@ -204,7 +201,7 @@ export function useLibrary() {
    */
   const refreshLibrary = useCallback(() => loadLibrary(true), [loadLibrary]);
 
-  /** Refresco ligero solo de descargas (p. ej. tras una descarga automática). */
+  /** Refresca solo la lista de descargas. */
   const refreshDownloads = useCallback(async () => {
     try {
       const fresh = await api.fetchDownloads();

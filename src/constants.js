@@ -48,9 +48,7 @@ export const DEFAULT_SETTINGS = {
   // Calidad de reproducción en streaming: "low" | "standard" | "high"
   // (escalera QUALITY_FORMATS de backend/streaming.py).
   playbackQuality: "standard",
-  // Descargar automáticamente en segundo plano la canción que se reproduce
-  // para tenerla en el MP3 local (instantánea y sin internet las próximas
-  // veces). Se puede desactivar en Ajustes → Reproductor y sonido.
+  // Descargar a MP3 local la canción en reproducción.
   autoDownload: true,
   // Tono del botón de play en la barra: "color" (neón) | "blanco".
   playerBtnTone: "color",

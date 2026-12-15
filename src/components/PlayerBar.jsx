@@ -295,7 +295,7 @@ export const PlayerBar = memo(function PlayerBar({
   const [cfPos, setCfPos] = useState({ bottom: 0, left: 0 });
   const [volPos, setVolPos] = useState({ bottom: 0, left: 0 });
 
-  // Popups propios: mientras estén abiertos el chrome de Letras no se oculta.
+  // Con un popup abierto, mantener visible el chrome de Letras.
   useEffect(() => {
     onChromeHoldChange?.(Boolean(showVolSlider || cfOpen));
   }, [showVolSlider, cfOpen, onChromeHoldChange]);
@@ -415,10 +415,7 @@ export const PlayerBar = memo(function PlayerBar({
     };
   }, []);
 
-  // La duración en estado ya solo cambia al hacer swap en el crossfade
-  // (AudioElements ignora la metadata del audio entrante), así que el total
-  // debe seguir a `duration` en el mismo render; leer la ref pintada dejaba
-  // el rótulo un render por detrás cuando llegaba la duración real.
+  // Mostrar la duración del render actual, no la última pintada.
   const totalDisplay = fmtTime(duration);
 
   const handleProgressClick = (e) => {

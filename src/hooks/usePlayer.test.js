@@ -408,8 +408,7 @@ describe("usePlayer", () => {
   });
 
   it("crossfade completa aunque requestAnimationFrame esté pausado (ventana oculta)", async () => {
-    // En segundo plano WebKitGTK pausa rAF: el fade debe avanzar por el
-    // setTimeout de respaldo y no quedarse con nextAudio.volume = 0.
+    // Con rAF pausado, el fade avanza por el timeout de respaldo.
     const rafOriginal = globalThis.requestAnimationFrame;
     const cafOriginal = globalThis.cancelAnimationFrame;
     globalThis.requestAnimationFrame = () => 1;
@@ -438,7 +437,7 @@ describe("usePlayer", () => {
 
       expect(result.current.currentSong?.videoId).toBe("cfBgB");
       expect(result.current.crossfadeActiveRef.current).toBe(false);
-      // El audio actual (ya B) quedó con volumen audible, no en 0.
+      // El audio actual queda con volumen audible.
       expect(result.current.audioRef.current.volume).toBeCloseTo(0.7);
     } finally {
       globalThis.requestAnimationFrame = rafOriginal;
@@ -613,7 +612,7 @@ describe("usePlayer", () => {
 
     const audio1 = result.current.audioRef.current;
     const audio2 = result.current.nextAudioRef.current;
-    // El fade-in arrancó: el elemento siguiente usa el proxy con Range
+    // El fade-in arranca con el proxy y Range.
     expect(audio2.getAttribute("src")).toContain("/stream/play/songB");
 
     act(() => result.current.cancelCrossfade());
@@ -1104,7 +1103,7 @@ describe("usePlayer", () => {
     expect(audio.play).toHaveBeenCalledTimes(1);
   });
 
-  /** Respuesta JSON válida para api.get en los tests de carrera de playSong. */
+  /** Respuesta JSON válida para api.get. */
   function jsonResponse(data) {
     return Promise.resolve({
       ok: true,
@@ -1141,7 +1140,7 @@ describe("usePlayer", () => {
     act(() => {
       pendingSlow = result.current.playSong(slowSong);
     });
-    // El primer intento (proxy) ya arrancó play() y quedó pendiente.
+    // El primer intento ya arrancó play() y quedó pendiente.
     await waitFor(() => expect(audio.play).toHaveBeenCalledTimes(1));
     expect(result.current.currentSong?.videoId).toBe("slow");
 
@@ -1204,7 +1203,7 @@ describe("usePlayer", () => {
     act(() => {
       pending = result.current.playSong({ videoId: "nueva-slow", title: "Nueva" });
     });
-    // La anterior deja de sonar de inmediato, antes de resolver el stream.
+    // La canción anterior deja de sonar de inmediato.
     expect(audio.pause.mock.calls.length).toBe(pausas + 1);
     expect(result.current.currentSong?.videoId).toBe("nueva-slow");
     expect(result.current.streamLoading).toBe(true);
@@ -1230,13 +1229,13 @@ describe("usePlayer", () => {
     });
     expect(result.current.isPlaying).toBe(true);
 
-    // Siguiente manual en la última: la canción sigue sonando, no se pausa.
+    // Siguiente manual en la última: sigue sonando.
     await act(async () => {
       await result.current.handleNext();
     });
     expect(result.current.isPlaying).toBe(true);
 
-    // Fin natural: ya no suena nada y el botón debe volver a play.
+    // Fin natural: el botón vuelve a play.
     Object.defineProperty(result.current.audioRef.current, "ended", {
       value: true,
       configurable: true,
@@ -1275,7 +1274,7 @@ describe("usePlayer", () => {
       await pending;
     });
 
-    // El playSong cancelado no reintenta ni reactiva la reproducción.
+    // El playSong cancelado no reintenta ni reactiva.
     expect(result.current.isPlaying).toBe(false);
     expect(result.current.streamLoading).toBe(false);
     expect(audio.play).toHaveBeenCalledTimes(1);

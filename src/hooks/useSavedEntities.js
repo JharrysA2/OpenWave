@@ -26,7 +26,7 @@ function writeList(key, value) {
 export function useSavedEntities() {
   const [likedAlbums, setLikedAlbums] = useState(() => readList(ALBUMS_KEY));
   const [followedArtists, setFollowedArtists] = useState(() => readList(ARTISTS_KEY));
-  // Espejos síncronos: varios toggles seguidos antes del render no se pisan.
+  // Refs espejo para toggles consecutivos antes del siguiente render.
   const likedAlbumsRef = useRef(likedAlbums);
   const followedArtistsRef = useRef(followedArtists);
 

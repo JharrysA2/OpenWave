@@ -34,9 +34,7 @@ router = APIRouter()
 # descargas: spinner infinito si yt-dlp se cuelga).
 _SSE_MAX_SECONDS = 900.0
 
-# GZipMiddleware de Starlette comprime text/event-stream y retiene los frames
-# pequeños (la píldora se quedaba en 0 %). Content-Encoding: identity hace que
-# el middleware deje el stream tal cual.
+# Evita que GZipMiddleware retenga los frames del SSE.
 _SSE_HEADERS = {
     "Cache-Control": "no-cache",
     "Content-Encoding": "identity",
@@ -72,8 +70,7 @@ async def prepare_background_video(
     """
     require_valid_video_id(video_id)
     if await asyncio.to_thread(calidad_suficiente, video_id, max_alto):
-        # Ya está: se marca «done» para que quien abra el SSE cierre enseguida
-        # llevándose el desfase ya medido (si no, se reiniciaría a 0).
+        # Marcar done para que el SSE cierre enseguida con el desfase medido.
         video_progress[video_id] = {
             "status": "done",
             "progress": 100,
@@ -106,9 +103,7 @@ async def video_progress_route(video_id: str):
         while True:
             progress = video_progress.get(video_id)
             if progress is None:
-                # No hay preparación que seguir (rate limit, backend
-                # reiniciado o caché vaciada): cerrar en vez de inventar un
-                # «downloading 0 %» durante 15 minutos.
+                # No hay preparación en curso: cerrar en vez de esperar.
                 yield 'data: {"status": "error", "progress": 0, "error": "not_started"}\n\n'
                 break
             yield f"data: {json.dumps(progress)}\n\n"

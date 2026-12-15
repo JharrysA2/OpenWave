@@ -87,7 +87,7 @@ let heartbeatGen = 0;
 let heartbeatTimer = null;
 let heartbeatDelay = null;
 let checkPromise = null;
-// Visibilidad real de ventana Tauri (null = sin runtime Tauri → document).
+// Visibilidad de la ventana Tauri; null usa document.visibilityState.
 let externalHidden = null;
 /**
  * Inicio de la ventana de gracia del arranque (0 = fuera de arranque o sin
@@ -203,8 +203,7 @@ export function markOnline() {
  * @returns {Promise<boolean>}
  */
 export function checkHealth(options = {}) {
-  // Si ya hay uno en vuelo, todos los llamadores esperan al mismo resultado
-  // real (antes se devolvía el `online` optimista/obsoleto).
+  // Reutilizar la comprobación en vuelo.
   if (checkPromise) return checkPromise;
   const p = runCheck(options).finally(() => {
     if (checkPromise === p) checkPromise = null;
@@ -266,10 +265,7 @@ function scheduleBootRetry() {
   }, BOOT_RETRY_INTERVAL_MS);
 }
 
-/**
- * Actualiza la visibilidad real de la ventana desde Tauri. `null` vuelve al
- * fallback de `document.visibilityState` (tests / sin runtime Tauri).
- */
+/** Fija la visibilidad de la ventana; null usa document.visibilityState. */
 export function setBackendHidden(hidden) {
   const next = hidden === null || hidden === undefined ? null : Boolean(hidden);
   if (next === externalHidden) return;
@@ -302,10 +298,9 @@ function schedule() {
     try {
       await checkHealth();
     } catch {
-      /* checkHealth nunca rechaza; red de seguridad */
+      /* checkHealth nunca rechaza */
     }
-    // Si durante el await se paró/reinició el heartbeat, esta cadena vieja
-    // no debe crear otra en paralelo.
+    // No reprogramar si el heartbeat se detuvo o reinició.
     if (running && gen === heartbeatGen) schedule();
   }, heartbeatDelay);
 }

@@ -445,8 +445,7 @@ describe("PlayerBar — progreso imperativo", () => {
     await waitFor(() =>
       expect(screen.getByTestId("progress-fill").style.transform).toBe("scaleX(0.100)"),
     );
-    // El total también se actualiza en el mismo render (sin quedar en 0:00
-    // hasta el siguiente repintado).
+    // El total se actualiza en el mismo render.
     expect(screen.getByText("2:00")).toBeInTheDocument();
   });
 

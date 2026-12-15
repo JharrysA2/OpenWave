@@ -1,13 +1,6 @@
 import React from "react";
 
-/**
- * Botón chevron para retraer/mostrar un panel lateral.
- *
- * Mismo diseño que el botón de ocultar la barra lateral de Inicio
- * (`sidebar-collapse-btn`): 26×26, radio 8, fondo transparente, chevron
- * 13×13, hover/pulsación con las transiciones de la casa. Se comparte para
- * que Letras y la sidebar no diverjan.
- */
+/** Botón chevron para plegar o mostrar paneles laterales. */
 export function CollapseToggleButton({
   onClick,
   title,

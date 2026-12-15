@@ -113,13 +113,13 @@ describe("AudioElements", () => {
     fireEvent.pause(audioRef.current);
     expect(setIsPlaying).toHaveBeenLastCalledWith(false);
 
-    // El audio entrante de un crossfade no puede pisar el estado del actual.
+    // El audio entrante del crossfade no pisa el estado del actual.
     setIsPlaying.mockClear();
     fireEvent.playing(nextAudioRef.current);
     fireEvent.pause(nextAudioRef.current);
     expect(setIsPlaying).not.toHaveBeenCalled();
 
-    // Igual con ended: el audio entrante del crossfade no salta la canción.
+    // El audio entrante tampoco dispara el salto de canción.
     handleSongEnded.mockClear();
     fireEvent.ended(nextAudioRef.current);
     expect(handleSongEnded).not.toHaveBeenCalled();
@@ -134,13 +134,11 @@ describe("AudioElements", () => {
       fireEvent.durationChange(el);
     };
 
-    // La metadata de la canción nueva llega mientras loadingRef es true
-    // (historial/quick-picks/descargas pueden traer duration 0): la barra
-    // necesita la duración real para avanzar.
+    // La duración real llega mientras loadingRef sigue activo.
     setDurationOf(audioRef.current, 187.5);
     expect(setDuration).toHaveBeenLastCalledWith(187.5);
 
-    // NaN/0 no pisan la duración válida y el audio entrante no la cambia.
+    // NaN/0 no pisan una duración válida.
     setDuration.mockClear();
     setDurationOf(audioRef.current, Number.NaN);
     setDurationOf(audioRef.current, 0);

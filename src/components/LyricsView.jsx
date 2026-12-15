@@ -830,8 +830,7 @@ function EditLyricsModal({ accentColor, lyrics, onEditLyrics, onClose }) {
   const [text, setText] = useState(() => textoDesdeLetras(lyrics));
 
   useEffect(() => {
-    // Si cambia la canción o llega la letra mientras el modal sigue abierto,
-    // no editar el texto viejo.
+    // Sincronizar el texto si cambia la canción o la letra.
     setText(textoDesdeLetras(lyrics));
   }, [lyrics]);
 
@@ -1548,8 +1547,7 @@ export function LyricsView({
     isSynced &&
     Array.isArray(lyrics) &&
     lyrics.length > 0;
-  // La portada/cola arranca oculta en ambos modos (Lista y Cine) y se vuelve a
-  // ocultar al cambiar de modo; el botón chevron de arriba la muestra/oculta.
+  // La portada/cola empieza oculta y se cierra al cambiar de modo.
   useEffect(() => {
     if (!open) return;
     setPanelOpen(false);
@@ -1572,8 +1570,7 @@ export function LyricsView({
   //    segundo plano siguiendo su progreso. Mientras no esté (o si la canción
   //    no tiene videoclip) el fondo sigue siendo la portada.
   const [videoState, setVideoState] = useState(VIDEO_PREP_INITIAL);
-  // Canción a la que pertenece videoState: evita pintar el vídeo nuevo con
-  // el estado READY/desfase de la canción anterior durante el primer render.
+  // Canción dueña de videoState para no pintar el vídeo anterior.
   const [videoSongId, setVideoSongId] = useState(null);
   const videoRef = useRef(null);
   // Ancho del panel de portada y cola (es un `width` fijo en el JSX de abajo):
@@ -1699,8 +1696,7 @@ export function LyricsView({
         })
         .catch((err) => {
           if (!vigente()) return;
-          // 429 puede ser «ya hay una preparación en marcha» o el límite de
-          // peticiones: consultar el estado real antes de abrir el SSE.
+          // 429: consultar el estado real antes de abrir el SSE.
           if (err?.status === 429) {
             api
               .get(`/video/status/${videoId}?max_alto=${altoPantalla()}`)
@@ -1767,8 +1763,7 @@ export function LyricsView({
         else if (next.status === VIDEO_PREP.PREPARING) seguirProgreso(token);
       })
       .catch(() => {
-        // Fallo de red transitorio: mostrar error con reintento en vez de
-        // dejar la portada muda para siempre.
+        // Error de red: mostrar reintento.
         if (videoReqRef.current === token) {
           setVideoState({ ...VIDEO_PREP_INITIAL, status: VIDEO_PREP.ERROR, error: "status" });
         }
@@ -1827,11 +1822,7 @@ export function LyricsView({
               videoDuration: video.duration,
               desfase: videoState.desfase ?? 0,
             });
-      // PRIMERO la posición y después play/pausa. Al revés, el clip arranca
-      // en 0, el seek posterior lo pausa/reinicia y se veía como un reinicio
-      // al reabrir Letras o al adelantar la canción. Si ya está en ese punto
-      // (p. ej. desfase negativo esperando en 0) no se repite el seek en cada
-      // timeupdate.
+      // Posición antes que play/pausa para evitar reinicios visibles.
       if (plan.seekTo !== null) {
         const yaAhi =
           Number.isFinite(video.currentTime) && Math.abs(video.currentTime - plan.seekTo) <= 0.01;
@@ -1869,7 +1860,6 @@ export function LyricsView({
       "durationchange",
       "ended",
     ];
-    // `loadedmetadata` ya va en eventosVideo: un único listener por evento.
     const eventosVideo = ["play", "playing", "pause", "ended", "loadedmetadata", "seeked"];
     const onAudio = (e) => {
       const a = audioRef?.current;
@@ -1890,10 +1880,7 @@ export function LyricsView({
       if (conEventos) eventosAudio.forEach((ev) => audio.removeEventListener(ev, onAudio));
       eventosVideo.forEach((ev) => video.removeEventListener(ev, aplicar));
     };
-    // `sleeping` y `solidOn` deciden si el <video> llega a montarse: al
-    // despertar del sueño profundo el elemento se remonta y este efecto debe
-    // volver a engancharse para reanudarlo (si no, quedaba en pausa en 0).
-    // `song?.videoId` reengancha los listeners si el audio cambia de nodo.
+    // Reenganchar tras despertar de sueño profundo y al cambiar de audio.
   }, [
     open,
     videoState,
@@ -1913,8 +1900,7 @@ export function LyricsView({
   const [openSourceModal, setOpenSourceModal] = useState(false);
   const [openEditModal, setOpenEditModal] = useState(false);
 
-  // Con un modal de Letras abierto el chrome (player bar + botones de arriba)
-  // no debe desvanecerse; al cerrarlo se reanuda el temporizador de 3 s.
+  // Con un modal abierto, mantener visible el chrome.
   const lyricsModalOpen = showLyricsSettings || openSearchModal || openSourceModal || openEditModal;
   useEffect(() => {
     onChromeHoldChange?.(lyricsModalOpen);
@@ -1942,7 +1928,6 @@ export function LyricsView({
       });
   }, []);
 
-  // Al cambiar de canción o cerrar Letras: sin respuestas de búsqueda viejas.
   useEffect(
     () => () => {
       searchLyricsReqRef.current += 1;
@@ -1964,8 +1949,7 @@ export function LyricsView({
         //    cerrar letras, así que sin esto la letra buscada se perdía y al
         //    reabrir volvía la original (cache/API).
         setLyricsOverride(song?.videoId, { lines, source: result.source || "unknown" });
-        // Una búsqueda/edición manual invalida cualquier fetch automático en
-        // vuelo: su respuesta tardía no puede pisar la letra elegida.
+        // Invalidar el fetch automático en vuelo.
         lyricsReqRef.current += 1;
         skipCacheRef.current = false;
         setLoading(false);
@@ -2054,8 +2038,7 @@ export function LyricsView({
     if (!open || !song?.videoId) return undefined;
     const token = ++lyricsReqRef.current;
     const vigente = () => lyricsReqRef.current === token;
-    // Consumir el flag de recarga al arrancar el efecto: si la petición se
-    // cancela al cambiar de canción, la siguiente no hereda el «forzar».
+    // Consumir el flag para que el siguiente efecto no herede la recarga.
     const forzar = skipCacheRef.current;
     skipCacheRef.current = false;
     setLyrics(null);
@@ -2123,8 +2106,7 @@ export function LyricsView({
         `/lyrics/${videoId}?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}`,
       )
       .then((data) => {
-        // La respuesta puede llegar después de cambiar de canción o de una
-        // recarga más reciente: no debe pisar ni la UI ni la caché.
+        // Descartar respuestas de una petición antigua.
         if (!vigente()) return;
         // Reflejar en el cache lo que se mostró: sin esto, "Recargar letras"
         //    dejaba la pantalla con la letra fresca pero al reabrir volvía la
@@ -2329,8 +2311,7 @@ export function LyricsView({
   }, [open, isSynced, visible, overlayOpen, lyrics, progressRef, audioRef, lyricsVisible]);
 
   const readPlaybackTime = useCallback(() => {
-    // progressRef lo resetea playSong al instante al cambiar de canción; el
-    // <audio> puede seguir un instante con el currentTime de la anterior.
+    // progressRef manda durante el cambio de canción.
     const progressTime = progressRef?.current;
     if (typeof progressTime === "number" && Number.isFinite(progressTime)) return progressTime;
     const audioTime = audioRef?.current?.currentTime;
@@ -2348,9 +2329,7 @@ export function LyricsView({
   useEffect(() => {
     if (!cinemaStyle || !open || !showCinemaStage) {
       setShowCinemaTitle(false);
-      // Si el escenario se desmontó antes de consumir el título (cambio de
-      // canción/carga), al volver a montarse debe reevaluarse, no quedarse
-      // pendiente ni reproducirse tarde.
+      // Reevaluar el título al volver a montar el escenario.
       if (!showCinemaStage) cinemaTitleCheckedRef.current = "";
       return;
     }
@@ -2387,10 +2366,7 @@ export function LyricsView({
 
     const el = lineRefs.current[currentLine];
     if (!el) return;
-    // Solo hacer scroll cuando cambia la línea activa (no cada frame):
-    //    evita "saltos" constantes y micro-jitter del smooth scroll.
-    // Se marca después de comprobar que el nodo existe (en Cine no hay líneas
-    // de lista; marcarlo antes impedía recentrar al volver a la lista).
+    // Marcarlo después de comprobar que la línea existe.
     lastScrolledLineRef.current = currentLine;
 
     // Banda central 30–70%: mientras la línea activa siga dentro, NO hay
@@ -2413,7 +2389,7 @@ export function LyricsView({
   }, [currentLine, lyrics, isSynced, autoScroll, autoScrollEnabled, lyricsVisible]);
 
   useEffect(() => {
-    // Al entrar/salir de Cine las líneas de la lista se desmontan/montan.
+    // Al cambiar de modo se desmontan o montan las líneas.
     lastScrolledLineRef.current = -1;
   }, [showCinemaStage]);
 
@@ -2664,7 +2640,7 @@ export function LyricsView({
             row.releasePointerCapture(ue.pointerId);
           }
         } catch {
-          // La captura ya se perdió (pointercancel): no abortar el cleanup.
+          // pointercancel: no abortar el cleanup.
         }
         row.removeEventListener("pointermove", onMove);
         row.removeEventListener("pointerup", onUp);
@@ -2703,8 +2679,7 @@ export function LyricsView({
             timer: setTimeout(() => {
               if (swipeCleanupRef.current?.cancelled) return;
               if (isExit) {
-                // Borrar por canción, no por índice: la cola pudo reordenarse
-                // durante los 380 ms de animación.
+                // Borrar por canción, no por índice: la cola pudo reordenarse.
                 const liveIdx = cancionSw
                   ? queueRef.current.findIndex((s) => s?.videoId === cancionSw)
                   : -1;
@@ -2731,8 +2706,7 @@ export function LyricsView({
   const panelHidden = !panelOpen;
   const defaultVideoLeft = panelOpen ? 380 : 0;
   const cinemaLite = !animOn || !blurOn || solidOn;
-  // El vídeo ocupa la capa 1 (en vez de la portada) cuando está listo y su
-  // estado pertenece a la canción actual (sin el desfase de la anterior).
+  // Mostrar vídeo cuando está listo y pertenece a la canción actual.
   const videoActivo =
     videoSongId === song?.videoId && !solidOn && !sleeping && isVideoReady(videoState);
   // Rebote de Cine: solo con Cine visible, animación activa y el ajuste
@@ -2784,9 +2758,7 @@ export function LyricsView({
     }),
   };
 
-  // El vídeo vive siempre en la capa de fondo (fuera del escenario Cine):
-  // meterlo dentro del grupo aislado lo ocultaba y congelaba su composición.
-  // En Cine el escenario usa `has-video` para no aislar/tapar el clip.
+  // El vídeo vive en la capa de fondo; has-video evita aislarlo en Cine.
   const videoElement = React.useMemo(() => {
     if (!videoActivo) return null;
     return (
@@ -2953,7 +2925,7 @@ export function LyricsView({
         />
       </div>
 
-      {/* Botón de portada: esquina contraria, arriba de la portada. */}
+      {/* Botón de portada */}
       <div
         data-testid="lyrics-panel-toggle-wrap"
         aria-hidden={chromeHidden || undefined}
@@ -2978,7 +2950,6 @@ export function LyricsView({
         />
       </div>
 
-      {/* Botones superiores: ojo + configuración + cerrar */}
       <div
         data-testid="lyrics-top-controls"
         aria-hidden={chromeHidden || undefined}
@@ -3168,10 +3139,7 @@ export function LyricsView({
         />
       )}
 
-      {/* Panel izquierdo: portada grande, cola y relacionadas.
-          Retracción idéntica a la barra lateral de Inicio: el contenedor
-          recorta su width y el núcleo interior (380px fijos) se desliza y
-          atenúa, sin aplastar el contenido. */}
+      {/* Panel de portada y cola */}
       <div
         data-testid="lyrics-panel"
         aria-hidden={panelHidden || undefined}
@@ -3206,7 +3174,7 @@ export function LyricsView({
               "visibility .28s linear",
           }}
         >
-          {/* Album art — CUADRADO completo */}
+          {/* Portada */}
           <div
             style={{
               width: "100%",
@@ -3228,7 +3196,6 @@ export function LyricsView({
             />
           </div>
 
-          {/* Song info */}
           <div style={{ minWidth: 0 }}>
             <div
               style={{
@@ -3256,9 +3223,8 @@ export function LyricsView({
             </div>
           </div>
 
-          {/* Queue — con Lock/Unlock toggle y soporte Drag & Drop */}
+          {/* Cola */}
           <div style={{ flex: 1, overflow: "hidden", display: "flex", flexDirection: "column" }}>
-            {/* Header de la cola con botón candado */}
             <div
               style={{
                 display: "flex",
@@ -3285,8 +3251,7 @@ export function LyricsView({
                   width: "32px",
                   height: "32px",
                   borderRadius: "8px",
-                  // Material del player bar, sin contorno: el candado bloqueado
-                  // es cristal y desbloqueado (editMode) tinte del acento.
+                  // Bloqueado: cristal; desbloqueado: tinte del acento.
                   ...BAR_BTN_GLASS,
                   background: editMode ? `${mutedAccent(accentColor)}30` : BAR_BTN_GLASS.background,
                   color: safeAccentText(accentColor),
@@ -3326,7 +3291,6 @@ export function LyricsView({
               }}
               className="queue-scroll"
             >
-              {/* DndContext + SortableContext para drag & drop */}
               <DndContext
                 sensors={sensors}
                 collisionDetection={closestCenter}
@@ -3337,8 +3301,7 @@ export function LyricsView({
                     const isCurrent = i === queueIndex;
                     const isPast = i < queueIndex;
                     const isUpcoming = i > queueIndex;
-                    // Las claves del cache llevan la calidad (id|calidad):
-                    // basta con una entrada cacheada para este video.
+                    // Clave de caché: videoId o videoId|calidad.
                     const sc = streamCacheRef?.current;
                     const isPrecached = !!(
                       sc &&
@@ -3358,7 +3321,7 @@ export function LyricsView({
                           marginBottom: "14px",
                         }}
                       >
-                        {/* Fondo que se revela al hacer swipe (Quitar) */}
+                        {/* Fondo de quitar */}
                         <div
                           className="swipe-bg"
                           style={{
@@ -3387,7 +3350,6 @@ export function LyricsView({
                           </span>
                         </div>
 
-                        {/* Contenido arrastrable (sortable) y swipable */}
                         <div
                           className="sortable-content"
                           onPointerDown={(e) => handleSwipePointerDown(e, i)}
@@ -3395,11 +3357,9 @@ export function LyricsView({
                             position: "relative",
                             zIndex: 1,
                             touchAction: editMode ? "pan-y" : "auto",
-                            // Prevenir selección de texto durante swipe activo
                             userSelect: swipeData.index === i ? "none" : "",
                             WebkitUserSelect: swipeData.index === i ? "none" : "",
-                            // Swipe transform via React state (no DOM mutation)
-                            //    Así React reconcilia sin conflicto con dnd-kit
+                            // Transform por estado para no chocar con dnd-kit.
                             transform:
                               swipeData.index === i && swipeData.exiting
                                 ? `translateX(${Math.min(swipeData.delta, SWIPE_MAX_DISPLAY)}px)`
@@ -3427,10 +3387,7 @@ export function LyricsView({
                             editMode={editMode}
                             accentColor={accentColor}
                             onPlaySong={(s) => {
-                              // Clic en la COLA: saltar al índice de la pista
-                              // dentro de la cola viva y marcar fromQueue para
-                              // que playSong NO reconstruya la radio (la cola
-                              // del panel es la cola que ya está montada).
+                              // Reproducir desde la cola del panel sin reconstruirla.
                               const i = queue.findIndex((x) => x?.videoId === s?.videoId);
                               if (i >= 0) setQueueIndex(i);
                               playSong(s, 0, true);
@@ -3475,10 +3432,7 @@ export function LyricsView({
           display: "flex",
           justifyContent: textAlign === "center" ? "center" : "flex-start",
           zIndex: 1,
-          // Se oculta sin desmontar: el panel conserva su caja (areaVideo no
-          // se recoloca) y el fondo/vídeo queda limpio. La opacidad a 0
-          // garantiza que la letra de Cine desaparezca aunque un hijo fije su
-          // propia visibilidad.
+          // Ocultar sin desmontar para conservar la caja del panel y el clip.
           visibility: lyricsVisible ? "visible" : "hidden",
           opacity: lyricsVisible ? 1 : 0,
           // El «glide» del auto-scroll (`scrollIntoView` suave al cambiar de

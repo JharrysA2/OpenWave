@@ -26,7 +26,7 @@ function ShelfProbe({ onCardClick }) {
   );
 }
 
-/** Espera al rAF donde useDragScroll agrupa el scrollLeft. */
+/** Espera al rAF de scrollLeft. */
 const flushFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
 describe("useDragScroll", () => {
@@ -39,7 +39,7 @@ describe("useDragScroll", () => {
     fireEvent.mouseDown(shelf, { button: 0, clientX: 400 });
     fireEvent.mouseMove(window, { clientX: 380, buttons: 1 });
     fireEvent.mouseMove(window, { clientX: 300, buttons: 1 }); // dx = -100
-    // Varios mousemove en el mismo frame: una sola escritura en rAF
+    // Varios mousemove en un frame: una sola escritura en rAF.
     expect(shelf.scrollLeft).toBe(40);
     await flushFrame();
     expect(shelf.scrollLeft).toBe(140);
@@ -129,8 +129,7 @@ describe("useDragScroll", () => {
     const shelf = screen.getByTestId("shelf");
 
     fireEvent.mouseDown(shelf, { button: 0, clientX: 400 });
-    // Un click normal no debe activar la clase: en la app real desactiva
-    // pointer-events de las tarjetas y el mouseup ya no cae en la tarjeta.
+    // Un click normal no activa la clase de arrastre.
     expect(shelf.classList.contains("is-dragging")).toBe(false);
     fireEvent.mouseUp(window);
     fireEvent.click(screen.getByTestId("card"));

@@ -1700,8 +1700,7 @@ describe("LyricsView — vídeo de fondo", () => {
       if (path.startsWith("/lyrics/")) return Promise.resolve({ lyrics: null });
       if (path.startsWith("/video/status/")) {
         statusCalls += 1;
-        // Primera consulta: IDLE → POST. Tras el 429 se consulta de nuevo y
-        // confirma que ya hay una preparación en marcha.
+        // Tras el 429 se consulta el estado antes de abrir el SSE.
         return Promise.resolve(
           statusCalls === 1 ? { prepared: false } : { preparing: true, progress: 10 },
         );
@@ -1994,14 +1993,13 @@ describe("LyricsView — vídeo de fondo", () => {
       });
       expect(screen.getByTestId("lyrics-video")).toBeInTheDocument();
 
-      // 15 s oculta → sueño profundo: el vídeo se desmonta.
+      // 15 s oculta: sueño profundo y el vídeo se desmonta.
       act(() => {
         vi.advanceTimersByTime(15000);
       });
       expect(screen.queryByTestId("lyrics-video")).not.toBeInTheDocument();
 
-      // Volver a la ventana: se remonta y el efecto se reengancha para
-      // reanudarlo con el audio (antes quedaba en pausa en 0).
+      // Al volver, el vídeo se remonta y reanuda con el audio.
       Object.defineProperty(document, "visibilityState", {
         configurable: true,
         get: () => "visible",
@@ -2054,8 +2052,7 @@ describe("LyricsView — vídeo de fondo", () => {
     preparado();
     renderLyrics();
 
-    // Con la portada oculta por defecto (Lista y Cine) el área de letras
-    // empieza en 0; al abrir la portada pasa a 380.
+    // La portada empieza oculta; al abrirla el área de letras pasa a 380.
     const video = await screen.findByTestId("lyrics-video");
     expect(video.style.left).toBe("0px");
     expect(video.style.width).toBe("calc(100% - 0px)");
@@ -2232,7 +2229,6 @@ describe("LyricsView — panel de portada retráctil en Lista y Cine", () => {
     expect(core.style.opacity).toBe("0");
     expect(core.style.visibility).toBe("hidden");
 
-    // Mismo diseño que el botón de ocultar la barra lateral de Inicio.
     expect(toggle).toHaveAttribute("title", "Mostrar portada");
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(toggle.style.width).toBe("26px");
@@ -2315,7 +2311,7 @@ describe("LyricsView — ojo en modo Cine", () => {
     await screen.findByTestId("cinema-stage");
     const revealed = document.querySelector(".cinema-word.is-revealed");
     expect(revealed).toBeTruthy();
-    // Sin `visibility: visible` inline: hereda el hidden del panel.
+    // Sin visibility inline: hereda el hidden del panel.
     expect(revealed.style.visibility).toBe("");
 
     fireEvent.click(screen.getByTestId("lyrics-visible-toggle"));
@@ -2352,8 +2348,7 @@ describe("LyricsView — chrome que se desvanece a los 3 s", () => {
     expect(controls.style.opacity).toBe("1");
     expect(controls.style.pointerEvents).toBe("auto");
     expect(controls.style.transition).toContain("opacity .25s cubic-bezier(.16,1,.3,1)");
-    // El botón de portada vive en la esquina contraria (arriba de la portada),
-    // no en el grupo de botones de arriba a la derecha.
+    // El botón de portada va arriba a la izquierda, no en los botones superiores.
     const toggleWrap = screen.getByTestId("lyrics-panel-toggle-wrap");
     expect(toggleWrap.style.position).toBe("absolute");
     expect(toggleWrap.style.top).toBe("18px");

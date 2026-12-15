@@ -4,8 +4,7 @@ import { withHDThumbnails, withLocalCover } from "../utils/thumbnails";
 import { getLyricsOverride } from "../utils/lyricsOverrides";
 import { usePerformance } from "../contexts/PerformanceContext";
 
-//  Module-level caches — Rule: js-cache-storage
-//  Evita leer localStorage en cada render. Se cachea una vez al cargar el módulo.
+// Cachés de módulo para no leer localStorage en cada render.
 
 const SW_QUEUE_KEY = "sw_queue";
 const SW_VOLUME_KEY = "sw_volume";
@@ -17,7 +16,7 @@ const SW_VOLUME_KEY = "sw_volume";
  */
 const VOLUME_PERSIST_MS = 300;
 
-/** Cache de localStorage de volumen (se invalida al escribir) */
+/** Caché de volumen en localStorage. */
 let _cachedVolume = null;
 
 function loadPersistedQueue() {
@@ -53,23 +52,13 @@ function invalidateVolumeCache() {
   _cachedVolume = null;
 }
 
-//  Pure helpers — fuera del hook para evitar re-creación en cada render
-//  Rule: rerender-memo — funciones puras no necesitan estar dentro del hook
+// Helpers fuera del hook.
 
-/** ¿La página está oculta (otro escritorio/ventana minimizada)? */
 function isPageHidden() {
   return typeof document !== "undefined" && document.visibilityState === "hidden";
 }
 
-/**
- * Programa un paso del crossfade.
- *
- * Usa requestAnimationFrame para un fade suave a 60 fps cuando la ventana está
- * visible, pero deja siempre un setTimeout de respaldo. Con la ventana oculta
- * (otro escritorio/minimizada) WebKitGTK pausa rAF: sin este respaldo el fade
- * se quedaba congelado con nextAudio.volume = 0, la canción siguiente avanzaba
- * muda y solo se oía al volver a la app (ya avanzada).
- */
+// Programa un paso del fade con timeout de respaldo si rAF está pausado.
 function scheduleFadeTick(cb) {
   let done = false;
   let rafId = null;
@@ -135,16 +124,13 @@ export function usePlayer(
   const [repeatMode, setRepeatMode] = useState("off"); // "off" | "one" | "all"
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [queueIndex, setQueueIndex] = useState(() => loadPersistedQueue().queueIndex);
-  // Mantener crossfade sincronizado si el ajuste persiste y cambia fuera
-  // del slider de la barra (Ajustes → Reproductor).
+  // Sincronizar el crossfade si cambia en Ajustes.
   useEffect(() => {
     setCrossfadeDuration(initialCrossfade);
   }, [initialCrossfade]);
-  // Sueño profundo de la app (≥15 s con la ventana oculta): fuera del provider
-  // (tests) el default del contexto es sleeping:false/visible:true → sin cambios.
+  // Estado de rendimiento (sueño profundo y visibilidad).
   const { sleeping, visible } = usePerformance();
 
-  // Persistir cola en localStorage (validada al cargar).
   useEffect(() => {
     try {
       localStorage.setItem(SW_QUEUE_KEY, JSON.stringify({ queue, queueIndex }));
@@ -184,15 +170,13 @@ export function usePlayer(
   const queueRecsPendingRef = useRef(null); // clave videoId|limit|max en vuelo
   const queueRecsPromiseRef = useRef(null); // promesa de esa petición
   const fetchSongIdRef = useRef(null); // Para ignorar respuestas API de canciones anteriores
-  // Token por playSong: si se elige otra canción mientras la anterior carga,
-  // los callbacks del playSong viejo no pueden pisar el src/estado del nuevo.
+  // Token para descartar cargas viejas.
   const playReqRef = useRef(0);
-  // true mientras playSong está cargando una canción (para que los eventos
-  // del audio anterior no pisen el estado optimista de la nueva).
+  // true mientras playSong está cargando.
   const loadingRef = useRef(false);
-  // id de la canción que realmente está cargada en el <audio> actual.
+  // Canción cargada realmente en <audio>.
   const loadedSongIdRef = useRef(null);
-  // Seek pedido mientras la canción aún carga: se aplica al asignar el src.
+  // Seek pendiente de aplicar al asignar src.
   const pendingSeekRef = useRef(null);
 
   // Pre-cache: stream URLs, lyrics, thumbnails de las siguientes canciones
@@ -203,7 +187,7 @@ export function usePlayer(
   const proxyRetryTimerRef = useRef(null);
   const crossfadeActiveRef = useRef(false); // true durante crossfade activo
   const crossfadeIdRef = useRef(0); // cada crossfade tiene un ID único (para invalidar)
-  const crossfadePendingRef = useRef(false); // true mientras playSong está ejecutándose (B3)
+  const crossfadePendingRef = useRef(false); // true mientras playSong está en curso
   const crossfadeCooldownRef = useRef(0); // evita reintentos cada 300ms tras un fallo
   const seekCleanupRef = useRef(null);
   const preloadedImgsRef = useRef([]); // acumula img elements del pre-cache para limpieza (P5)
@@ -236,10 +220,9 @@ export function usePlayer(
     }
   }, []);
 
-  // Descargas pedidas esta sesión (dedupe: /download tiene rate limit)
+  // Descargas pedidas esta sesión.
   const downloadAskedRef = useRef(new Set());
-  // Descarga automática: refs para que el efecto/descarga usen siempre el
-  // ajuste y callback frescos sin recrear playSong ni los callbacks.
+  // Refs para que la descarga use ajustes frescos sin recrear callbacks.
   const autoDownloadRef = useRef(autoDownload);
   autoDownloadRef.current = autoDownload;
   const onAutoDownloadedRef = useRef(onAutoDownloaded);
@@ -254,8 +237,7 @@ export function usePlayer(
   const requestDownload = useCallback(async (song) => {
     if (!song?.videoId) return false;
     if (downloadAskedRef.current.has(song.videoId)) return true;
-    // Reservar antes del POST para que dos disparos simultáneos (botón,
-    // calidad Alta y descarga automática) no dupliquen la petición.
+    // Reservar antes del POST para evitar descargas duplicadas.
     downloadAskedRef.current.add(song.videoId);
     try {
       await api.post(`/download/${song.videoId}`, {
@@ -273,8 +255,7 @@ export function usePlayer(
       });
       return true;
     } catch {
-      // 429 (rate limit) u otro error: se libera para reintentar al volver a
-      // reproducir; el polling de ensureDownloaded detectará si ya bajaba.
+      // Liberar el id para permitir reintentos.
       downloadAskedRef.current.delete(song.videoId);
       return false;
     }
@@ -304,7 +285,6 @@ export function usePlayer(
         if (cancelado()) return false; // pausa, otra canción o desmontaje
         if (await localExists(song.videoId)) return !cancelado();
       }
-      // La descarga no llegó a tiempo: permitir reintentar en la próxima vez.
       if (asked) downloadAskedRef.current.delete(song.videoId);
       return false;
     },
@@ -346,9 +326,7 @@ export function usePlayer(
     return normalized;
   }, []);
 
-  // Marcar una canción como descargada en el estado vivo (canción actual y
-  // cola) al terminar una descarga automática: portada local y reproducción
-  // desde el MP3 sin esperar a recargar la biblioteca.
+  // Marcar la canción como descargada en el estado actual y la cola.
   const markSongDownloaded = useCallback(
     (videoId) => {
       if (!videoId) return;
@@ -382,18 +360,14 @@ export function usePlayer(
     [normalizeThumbnails],
   );
 
-  // Descarga automática en segundo plano (Ajustes → Descarga automática):
-  // la canción que se está reproduciendo se baja a MP3 local sin bloquear el
-  // audio; las próximas veces sonará al instante y sin internet.
+  // Descarga automática de la canción en reproducción.
   const autoDownloadSong = useCallback(
     (song) => {
       if (!song?.videoId || !autoDownloadRef.current) return;
       const id = song.videoId;
       if (song.downloaded) return;
       if (downloadAskedRef.current.has(id) || autoDownloadInFlightRef.current.has(id)) return;
-      // Una descarga automática a la vez: si el usuario va saltando de
-      // canción, solo se queda pendiente la última que suene (evita lanzar
-      // varias descargas/ffmpeg a la vez y competir con la reproducción).
+      // Solo una descarga a la vez; las demás quedan pendientes.
       if (autoDownloadInFlightRef.current.size > 0) {
         autoDownloadNextRef.current = song;
         return;
@@ -429,8 +403,7 @@ export function usePlayer(
             }
           }
         } finally {
-          // Si no llegó a existir (timeout/error), permitir reintentar en la
-          // próxima reproducción; si existe, la marca local evita bucles.
+          // Si falló, permitir reintentar en la próxima reproducción.
           if (!ok) downloadAskedRef.current.delete(id);
           autoDownloadInFlightRef.current.delete(id);
           const next = autoDownloadNextRef.current;
@@ -450,8 +423,7 @@ export function usePlayer(
   );
   autoDownloadRunnerRef.current = autoDownloadSong;
 
-  // Efecto: al reproducir una canción sin descargar, espera 1,5 s (si el
-  // usuario salta antes, se cancela) y lanza la descarga en segundo plano.
+  // Descarga automática tras 1,5 s de reproducción.
   useEffect(() => {
     if (
       !autoDownload ||
@@ -469,14 +441,8 @@ export function usePlayer(
     return () => clearTimeout(id);
   }, [autoDownload, isPlaying, streamLoading, currentSong, sleeping, autoDownloadSong]);
 
-  // performCrossfade: Spotify-style simultaneous fade
-  //    Monitorea el progreso y cuando currentTime >= duration - crossfadeDuration,
-  //    fade-out del audio actual (audioRef) mientras fade-in del siguiente (nextAudioRef).
-  //    Usa crossfadeIdRef para detectar si el usuario cambió de canción durante el fade.
-  //
-  // CORRECCIÓN B2: NO usar `currentSong` del closure (puede ser stale).
-  //    Leer siempre `currentlyPlayingSongRef.current` para enviar el feedback
-  //    correcto de la canción que REALMENTE estaba sonando.
+  // Crossfade simultáneo entre el audio actual y el siguiente. El feedback usa
+  // currentlyPlayingSongRef para no leer un closure obsoleto.
   const performCrossfade = useCallback(
     async (cfId) => {
       // Encontrar la siguiente canción en la cola — MISMA lógica que
@@ -511,8 +477,7 @@ export function usePlayer(
         });
       }
 
-      // Local-first: si el MP3 ya está en disco (aunque el flag de la cola
-      // esté obsoleto), suena desde local al instante y sin internet.
+      // Usar MP3 local si existe, aunque el flag esté desactualizado.
       let nextSongLocal = nextSong;
       if (!nextSongLocal.downloaded) {
         const localOk = await localExists(nextSongLocal.videoId);
@@ -526,18 +491,11 @@ export function usePlayer(
         }
       }
 
-      // Stream a usar: MP3 local si está descargada; si no, el proxy del
-      // backend (que añade Range: bytes=0- al upstream para que googlevideo
-      // no estrangule el 200 inicial). La URL directa de googlevideo tarda
-      // ~7 s en dar canplay en WebKitGTK; el proxy lo hace en <1 s.
+      // MP3 local si está descargado; si no, proxy con Range.
       const streamUrl = nextSongLocal.downloaded
         ? `${api.base}/stream/${nextSongLocal.videoId}`
         : `${api.base}/stream/play/${nextSongLocal.videoId}?quality=${qualityRef.current}`;
-      // Red de seguridad (failSafely): si el crossfade falla por sí solo —
-      //    sin abort del usuario — y la canción actual ya terminó mientras
-      //    esperábamos el stream, nadie volverá a disparar onEnded → avanzar
-      //    manualmente para evitar "dead air" (silencio eterno). Envía también
-      //    el feedback "complete" pendiente de esa canción.
+      // Si falla el crossfade y la canción ya terminó, avanzar a la siguiente.
       const failSafely = (audio) => {
         crossfadeActiveRef.current = false;
         crossfadeCooldownRef.current = Date.now() + 3000;
@@ -556,8 +514,7 @@ export function usePlayer(
         handleNextRef.current?.();
       };
 
-      // Verificar que este crossfade sigue siendo válido: si el usuario saltó,
-      // pausó o buscó durante el fetch, cancelCrossfade ya restauró todo → salir.
+      // Abortar si el usuario canceló el crossfade.
       if (cfId !== crossfadeIdRef.current) return;
 
       const currentAudio = audioRef.current;
@@ -567,10 +524,8 @@ export function usePlayer(
         return;
       }
 
-      // Normalizar nextSong para tener thumbnails HD y portada local
       const normalizedNext = normalizeThumbnails(nextSongLocal);
 
-      // Configurar nextAudio
       nextAudio.src = streamUrl;
       nextAudio.currentTime = 0;
       nextAudio.volume = 0;
@@ -578,24 +533,15 @@ export function usePlayer(
         await nextAudio.play();
       } catch (e) {
         nextAudio.src = "";
-        // Si el fallo es porque el usuario pausó/saltó (cancelCrossfade
-        // cambió el id), no avanzar ni tocar la canción actual.
         if (cfId !== crossfadeIdRef.current) return;
         console.warn("[Crossfade] nextAudio.play() failed:", e?.message);
         failSafely(currentAudio);
         return;
       }
 
-      // Capturar la canción que SUENA antes de sobreescribir
-      //    currentlyPlayingSongRef: el feedback "complete" debe ir para esta.
       const finishedSong = currentlyPlayingSongRef.current;
 
-      // Crossfade simultáneo: fade-OUT en currentAudio, fade-IN en nextAudio.
-      //    Equal-power (seno/coseno) = potencia constante, igual que el CrossFade
-      //    de Tone.js y los faders de los players nativos. En vez de pasos fijos
-      //    (setTimeout), usamos requestAnimationFrame con progreso por TIEMPO
-      //    REAL: curva suave a 60fps para fades de 1s o de 12s, y tolerante a
-      //    jank del hilo principal.
+      // Fade equal-power con progreso por tiempo real.
       const fadeMs = crossfadeDuration * 1000;
       const fadeStart = performance.now();
 
@@ -643,7 +589,6 @@ export function usePlayer(
       fetchSongIdRef.current = normalizedNext.videoId;
       loadingRef.current = false;
 
-      // Actualizar estado: currentSong, queueIndex, duration
       setCurrentSong(normalizedNext);
       currentlyPlayingSongRef.current = normalizedNext;
       // Duración de la nueva canción: preferir la metadata de la cola; si no
@@ -654,18 +599,12 @@ export function usePlayer(
       //    este swap es el punto donde la UI adopta la nueva duración.
       const nextDuration = nextSong.duration > 0 ? nextSong.duration : nextAudio?.duration || 0;
       setDuration(nextDuration || 0);
-      // Sincronizar progressRef con el currentTime REAL del nuevo audio.
-      //    nextAudio ha estado reproduciéndose DURANTE el crossfade (~5s).
-      //    Usar su currentTime actual evita que la barra muestre un valor
-      //    stale del audio anterior (~180s) durante los ~250ms hasta el
-      //    próximo onTimeUpdate.
+      // Sincronizar la barra con el audio entrante.
       progressRef.current =
         nextAudio && Number.isFinite(nextAudio.currentTime) ? nextAudio.currentTime : 0;
       setIsPlaying(true);
 
-      // Índice de la nueva canción: si la cola se editó durante el fade se
-      // busca por id en la cola viva; si no, ocupa el hueco siguiente (con
-      // shuffle se intercambió justo ahí antes de empezar el fade).
+      // Buscar la canción en la cola viva si cambió durante el fade.
       let nextQueueIndex = currentIdx >= 0 ? currentIdx + 1 : -1;
       if (queueRef.current !== currentQ) {
         const liveNextIdx = queueRef.current.findIndex(
@@ -677,13 +616,7 @@ export function usePlayer(
 
       crossfadeActiveRef.current = false;
 
-      // Enviar feedback de completado para la canción anterior.
-      // CORRECCIÓN B2: usar currentlyPlayingSongRef (la canción REAL que sonaba)
-      //    en vez de currentSong (closure que puede ser stale si el usuario cambió rápido).
-      // CORRECCIÓN B7: usar finishedSong — capturada ANTES de sobreescribir
-      //    currentlyPlayingSongRef. La versión anterior leía la ref DESPUÉS del
-      //    swap y enviaba el "complete" de la canción NUEVA en vez de la que
-      //    realmente terminó.
+      // Feedback de completado para la canción que terminó.
       const songThatWasPlaying = finishedSong;
       if (songThatWasPlaying?.videoId) {
         api
@@ -695,23 +628,11 @@ export function usePlayer(
           })
           .catch(() => {});
       }
-
-      // El log de los 30 s lo lleva AudioElements con timeupdate real del
-      // audio actual; un timeout propio podía registrar la canción nueva
-      // antes de tiempo si el usuario saltaba durante esos 30 s.
     },
     [crossfadeDuration, normalizeThumbnails, localExists],
   );
 
-  // Reproducción (SIN crossfade inline — el crossfade se maneja vía progress monitoring)
-  //
-  // CORRECCIÓN B3: evitar race condition entre playSong y performCrossfade.
-  //    spawnCrossfade es el único lugar que puede iniciar un crossfade. playSong
-  //    llama a cancelCrossfade() ANTES de reproducir, pero hay un race window: si
-  //    el progress-monitoring dispara performCrossfade al mismo tiempo que playSong
-  //    está en ejecución, el crossfade puede empezar después de que playSong ya
-  //    limpió los refs. La solución: un mutex flag (crossfadePendingRef) que hace
-  //    que performCrossfade se aborte si detecta que playSong está active.
+  // playSong y performCrossfade se excluyen con crossfadePendingRef.
 
   // appendRecommendations: relacionadas AÑADIDAS por debajo
   //    - force = true → SIEMPRE (la radio de las canciones jugadas fuera
@@ -796,8 +717,7 @@ export function usePlayer(
     async (song, startFrom = 0, fromQueue = false, initialQueue = null) => {
       if (!song || !song.videoId) return;
 
-      // Misma canción con un instante explícito (fallback del clic en una
-      // línea de letra): seek sin reconstruir la cola ni pedir otro stream.
+      // Mismo tema con inicio explícito: solo hacer seek.
       if (currentSong?.videoId === song.videoId && Number(startFrom) > 0) {
         cancelCrossfade();
         const audio = audioRef.current;
@@ -818,21 +738,13 @@ export function usePlayer(
         return;
       }
 
-      // Mismo vídeo ya sonando → PAUSA/REANUDA, nunca reiniciar.
-      //    Antes el toggle era SOLO sin contexto (!initialQueue): un clic
-      //    en la misma canción desde álbum/playlist/favoritos/descargas
-      //    REINICIABA la pista desde 0.
-      //    Solo se alterna si el <audio> actual corresponde de verdad a esta
-      //    canción; si una carga anterior quedó a medias, se reintenta.
+      // Mismo tema ya cargado: alternar pausa/reanudar sin reiniciar.
       if (
         currentSong?.videoId === song.videoId &&
         !startFrom &&
         loadedSongIdRef.current === song.videoId
       ) {
-        // Re-anclar la cola al contexto del clic SIN recargar el audio:
-        // si la vista pasó su lista («Reproducir todo», clic en la misma
-        // pista de un álbum…), la cola pasa a ser esa lista y el índice a
-        // esa pista; si ya era ese contexto, solo se confirma el índice.
+        // Reanclar la cola al contexto del clic sin recargar el audio.
         if (Array.isArray(initialQueue) && initialQueue.length > 0) {
           const contextIds = initialQueue.map((s) => s?.videoId);
           const sameContext =
@@ -851,8 +763,7 @@ export function usePlayer(
         }
         const audio = audioRef.current;
         if (audio) {
-          // Cualquier playSong en vuelo queda cancelado: un play posterior
-          // no debe arrancar la carga tras una pausa ni pisar este toggle.
+          // Cancelar cualquier playSong en vuelo.
           const req = ++playReqRef.current;
           const fallo = () => {
             if (playReqRef.current === req && audioRef.current === audio) setIsPlaying(false);
@@ -861,19 +772,13 @@ export function usePlayer(
           loadingRef.current = false;
           setStreamLoading(false);
           if (audio.ended) {
-            // La canción acaba de TERMINAR (onEnded de repeat-one, final
-            //    de cola de 1 canción con repeat-all, o clic justo tras el
-            //    final): "reanudar" = reproducir de nuevo desde 0. Sin esta
-            //    rama, isPlaying sigue en true tras el ended natural y el
-            //    toggle haría pause() → la canción se queda MUERTA y el
-            //    repeat-one nunca vuelve a sonar.
+            // Si ya terminó, reproducir de nuevo desde el inicio.
             cancelCrossfade();
             audio.currentTime = 0;
             progressRef.current = 0;
             audio.play().catch(fallo);
             setIsPlaying(true);
           } else if (isPlaying) {
-            // Si había un crossfade en curso, cancelarlo también aquí
             cancelCrossfade();
             audio.pause();
             setIsPlaying(false);
@@ -885,23 +790,18 @@ export function usePlayer(
         return;
       }
 
-      // CORRECCIÓN B3: cancelar crossfade activo ANTES de reproducir.
-      //    crossfadePendingRef se setea aquí para que si el progress-monitoring
-      //    intenta iniciar un crossfade durante este playSong, se aborte.
+      // Cancelar un crossfade activo antes de cargar la nueva canción.
       const reqId = ++playReqRef.current;
       const vigente = () => playReqRef.current === reqId;
       cancelCrossfade();
 
-      // Marca de que playSong está en ejecución — usada por performCrossfade
-      // para evitar iniciar un crossfade mientras playSong está en medio de
-      // configurar el audio (race window entre cancelCrossfade y setSrc).
+      // Bloquear crossfades mientras playSong configura el audio.
       crossfadePendingRef.current = true;
       loadingRef.current = true;
       pendingSeekRef.current = null;
       if (loadedSongIdRef.current === null) loadedSongIdRef.current = "__pending__";
 
-      // La canción anterior deja de sonar YA: mientras se resuelve el stream
-      // de la nueva no debe seguir sonando ni emitir timeupdate/ended.
+      // Pausar la canción anterior mientras carga la nueva.
       const oldAudio = audioRef.current;
       if (oldAudio) {
         try {
@@ -909,14 +809,12 @@ export function usePlayer(
         } catch {}
       }
 
-      // Limpiar flag de retry proxy para cada canción nueva
       proxyRetryRef.current = false;
       if (proxyRetryTimerRef.current) {
         clearTimeout(proxyRetryTimerRef.current);
         proxyRetryTimerRef.current = null;
       }
 
-      // NORMALIZAR THUMBNAILS antes de actualizar UI
       const normalizedSong = normalizeThumbnails(song);
 
       // ACTUALIZAR UI INMEDIATAMENTE antes de empezar la reproducción
@@ -981,9 +879,7 @@ export function usePlayer(
         appendRecommendations(song, { force: true, max: 15 });
       }
 
-      // Local-first: cualquier canción ya descargada suena al instante desde
-      // su MP3 (aunque el flag de cola/historial esté obsoleto) y sin internet.
-      // Si además la calidad es Alta y aún no está, se espera su descarga.
+      // Preferir MP3 local si existe; en calidad Alta, esperar la descarga.
       let preferLocal = !!song.downloaded;
       const marcarLocal = () => {
         const localSong = normalizeThumbnails({
@@ -1003,25 +899,11 @@ export function usePlayer(
       }
       if (qualityRef.current === "high" && !preferLocal) {
         preferLocal = await ensureDownloaded(song, vigente);
-        // Si mientras esperábamos entró otra canción, este playSong quedó
-        // cancelado: los flags (crossfade/streamLoading) ya los gestiona el
-        // playSong nuevo, así que salimos sin tocar nada.
         if (!vigente() || fetchSongIdRef.current !== song.videoId) return;
         if (preferLocal) marcarLocal();
       }
 
-      // REPRODUCCIÓN DE AUDIO
-      //    Verificar cache primero (pre-cargado por el efecto de pre-cache)
-      //    Crossfade SOLO se activa cuando handleSongEnded lo habilita
-      //    (crossfadeEnabledRef). Así el fade-in solo ocurre al final
-      //    natural de la canción y NO en saltos manuales (handleNext/Prev).
-      // Canción descargada (o preparada por la calidad Alta): primer intento
-      // con el MP3 local del backend (GET /stream/{id}, disponible sin
-      // internet). Para streaming se usa SIEMPRE el proxy del backend primero:
-      // WebKitGTK no manda Range en la petición inicial y googlevideo
-      // estrangula el 200 completo (~7 s hasta canplay); el proxy inyecta
-      // Range: bytes=0- y responde 206 al instante. La URL directa queda como
-      // segundo intento si el proxy falla.
+      // Aspecto local, luego proxy y por último URL directa.
       const tryLocalFirst = preferLocal;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
@@ -1029,7 +911,6 @@ export function usePlayer(
           const useProxy = !useLocal && (tryLocalFirst || attempt === 0);
           let d = null;
           if (!useLocal && !useProxy) {
-            // Segundo intento (directo): resolver/obtener URL de googlevideo.
             const cacheKey = `${song.videoId}|${qualityRef.current}`;
             d = streamCacheRef.current[cacheKey];
             if (d) {
@@ -1041,7 +922,6 @@ export function usePlayer(
             if (!d?.url) throw new Error("No stream URL");
           }
 
-          // Actualizar duración con la del stream si es más precisa
           if (d?.duration) setDuration(song.duration || d.duration);
 
           if (!vigente()) return;
@@ -1058,13 +938,9 @@ export function usePlayer(
               ? `${api.base}/stream/play/${song.videoId}?quality=${qualityRef.current}`
               : d.url;
           currentAudio.src = srcUrl;
-          // Si el usuario movió la barra mientras cargaba, se respeta.
           const inicio = pendingSeekRef.current ?? startFrom;
           pendingSeekRef.current = null;
           currentAudio.currentTime = inicio;
-          // volumeRef en vez de `volume`: siempre fresca y además deja
-          // playSong fuera del deps → arrastrar el volumen no re-crea esta
-          // función ni revienta los memos de MainRouter/LyricLine.
           currentAudio.volume = volumeRef.current;
           await currentAudio.play();
           if (!vigente()) return;
@@ -1077,16 +953,12 @@ export function usePlayer(
             proxyRetryTimerRef.current = null;
           }
 
-          // Si llegamos aquí, la reproducción fue exitosa
           break;
         } catch (e) {
-          // Un playSong viejo abortado por otra canción no reintenta ni
-          // marca en pausa la canción que sí está sonando.
+          // Ignorar errores de un playSong ya reemplazado.
           if (!vigente()) return;
           if (attempt === 0) {
-            // Primer intento falló → reintentar por la otra vía (local→proxy
-            // o proxy→directo); la supresión de toasts sigue activa durante
-            // el reintento.
+            // Reintentar por la otra vía.
             console.warn(
               tryLocalFirst
                 ? "Local playback failed, retrying with proxy:"
@@ -1100,11 +972,7 @@ export function usePlayer(
               proxyRetryTimerRef.current = null;
             }, 2000);
           } else {
-            // Segundo intento también falló → aviso al usuario (petición):
-            // mensaje flotante con EL MISMO material liquid glass del player
-            // (el Toast lleva letras blancas y sin borde para todos los
-            // tipos). useToast deduplica si handleAudioError emitió ya el
-            // mismo mensaje por el evento error del <audio>.
+            // Ambos intentos fallaron.
             console.error("Play error (both attempts):", e);
             loadingRef.current = false;
             proxyRetryRef.current = false;
@@ -1118,8 +986,7 @@ export function usePlayer(
         }
       }
 
-      // FIN del playSong — desmarcar pending y apagar el spinner solo cuando
-      // terminó el último intento (no entre directo y proxy).
+      // Fin de la carga: apagar el spinner.
       if (vigente()) {
         loadingRef.current = false;
         setStreamLoading(false);
@@ -1147,8 +1014,7 @@ export function usePlayer(
       //    nextAudio seguiría sonando después de la pausa — la música
       //    continuaría pese a que el usuario pausó.
       cancelCrossfade();
-      // Pausar mientras la canción aún carga cancela ese arranque: si no,
-      // playSong terminaría de cargar y sonaría con la UI en pausa.
+      // Cancelar la carga pendiente al pausar.
       playReqRef.current += 1;
       crossfadePendingRef.current = false;
       loadingRef.current = false;
@@ -1157,9 +1023,7 @@ export function usePlayer(
       audio.pause();
       setIsPlaying(false);
     } else {
-      // Si la carga de la canción actual se canceló o falló (el <audio> aún
-      // tiene la anterior o un src muerto), reintentar playSong en vez de
-      // reproducir el audio equivocado.
+      // Reintentar playSong si el audio actual no corresponde.
       if (
         (loadedSongIdRef.current !== null && loadedSongIdRef.current !== currentSong.videoId) ||
         audio.error
@@ -1167,8 +1031,6 @@ export function usePlayer(
         playSong(currentSong, 0, true);
         return;
       }
-      // Si play() rechaza (src muerto), la UI NO debe quedarse «sonando»:
-      // se revierte a pausado. El aviso lo emite handleAudioError en App.
       const req = ++playReqRef.current;
       audio.play().catch(() => {
         if (playReqRef.current === req && audioRef.current === audio) {
@@ -1179,10 +1041,7 @@ export function usePlayer(
     }
   }, [isPlaying, currentSong, playSong]);
 
-  // Recuperación automática si el audio en curso se corta a mitad (error de
-  // red/URL caducada o upstream que devuelve 403): en vez de quedarse en
-  // seco, vuelve a cargar la canción en la posiciones actual desde el MP3
-  // local (si existe) o a través del proxy del backend (que refresca la URL).
+  // Recuperar la reproducción en la posición actual si se corta.
   const recoverPlayback = useCallback(async () => {
     const song = currentlyPlayingSongRef.current;
     const audio = audioRef.current;
@@ -1223,9 +1082,7 @@ export function usePlayer(
     }
   }, [localExists]);
 
-  // Vigilante de atasco: si el elemento sigue "sonando" pero currentTime no
-  // avanza y no hay datos listos (red que dejó de servir a mitad), reintenta
-  // la carga en la misma posición en vez de dejar la canción muda en seco.
+  // Reintentar si el audio sigue marcando play pero no avanza.
   useEffect(() => {
     if (!isPlaying || !currentSong?.videoId) return undefined;
     const id = setInterval(() => {
@@ -1265,16 +1122,9 @@ export function usePlayer(
       .catch(() => {});
   }, []);
 
-  // spawnCrossfade: iniciar un crossfade si es válido
-  // CORRECCIÓN B3: esta función es el UNICO lugar que inicia un crossfade.
-  //    Reemplaza el code inline en el progress-monitoring effect.
-  //    Rechaza iniciar crossfade si:
-  //      - playSong está ejecutándose (crossfadePendingRef=true) → evita race
-  //      - ya hay un crossfade activo
-  //      - el cfId es stale
+  // Inicia un crossfade si no hay otro activo ni playSong en curso.
   const spawnCrossfade = useCallback(
     (cfId) => {
-      // Si playSong está en ejecución, no iniciar crossfade (race window B3)
       if (crossfadePendingRef.current) {
         return false;
       }
@@ -1322,16 +1172,12 @@ export function usePlayer(
     cancelCrossfade();
     const reqAlEmpezar = playReqRef.current;
     const colaAlEmpezar = queueRef.current;
-    // En el final real de la cola el <audio> ya terminó pero su `pause` no
-    // dispara: hay que bajar isPlaying. Un «Siguiente» manual sin cola no
-    // debe pausar la canción que sigue sonando.
+    // Bajar isPlaying si el audio ya terminó, sin pausar si sigue sonando.
     const pausarSiTermino = () => {
       if (audioRef.current?.ended) setIsPlaying(false);
     };
 
-    // Detectar skip rápido (< 5s) para entrenar recomendaciones
-    // CORRECCIÓN B2: usar currentlyPlayingSongRef para el feedback,
-    //    no currentSong del closure (que puede ser stale si cambió rápido).
+    // Registrar skip si se salta antes de 5 s.
     if (currentlyPlayingSongRef.current?.videoId && progressRef.current < 5) {
       sendFeedback("skip", currentlyPlayingSongRef.current);
     }
@@ -1446,8 +1292,7 @@ export function usePlayer(
 
   useEffect(() => {
     if (crossfadeDuration <= 0 || !isPlaying || !currentSong?.videoId || duration <= 0) return;
-    // Ventana oculta (otro escritorio/minimizada): no adelantar el crossfade;
-    // la canción termina y handleSongEnded lanza la siguiente a volumen normal.
+    // No adelantar el crossfade con la ventana oculta.
     if (!visible) return;
     if (crossfadeActiveRef.current) return;
 
@@ -1469,8 +1314,7 @@ export function usePlayer(
     const checkProgress = () => {
       timer = null;
 
-      // Si el documento quedó hidden sin re-render (cambio de escritorio),
-      // esperar en vez de lanzar un crossfade cuyo rAF puede estar pausado.
+      // Esperar si el documento está oculto.
       if (isPageHidden()) {
         timer = setTimeout(checkProgress, 1000);
         return;
@@ -1544,7 +1388,6 @@ export function usePlayer(
     const dur = Number(audio.duration);
     const destino = Math.max(0, Number.isFinite(dur) && dur > 0 ? Math.min(pedido, dur) : pedido);
     if (loadingRef.current) {
-      // Aún no hay src nuevo: guardar el seek para aplicarlo al cargar.
       pendingSeekRef.current = destino;
       progressRef.current = destino;
       return;
@@ -1614,7 +1457,6 @@ export function usePlayer(
     }
   }, []);
 
-  // Al desmontar no queda ningún timer/listener colgado.
   useEffect(
     () => () => {
       unmountedRef.current = true;
@@ -1657,7 +1499,6 @@ export function usePlayer(
     if (existingIdx >= 0 && existingIdx < idx) {
       setQueueIndex((prev) => Math.max(0, prev - 1));
     } else if (existingIdx >= 0 && existingIdx === idx) {
-      // La canción actual se movió un hueco hacia abajo.
       setQueueIndex(insertAt);
     }
   }, []);
@@ -1740,8 +1581,6 @@ export function usePlayer(
     //    de golpe, rompiendo la transición suave.
     if (crossfadeActiveRef.current) return;
 
-    // CORRECCIÓN B2: usar currentlyPlayingSongRef para el feedback,
-    //    no currentSong del closure (que puede ser stale).
     const songThatWasPlaying = currentlyPlayingSongRef.current;
     if (songThatWasPlaying?.videoId) {
       sendFeedback("complete", songThatWasPlaying);
@@ -1769,10 +1608,7 @@ export function usePlayer(
     });
   }, []);
 
-  // Pre-cache inteligente: solo 1 canción + debounce corto
-  //    Solo precargamos 1 canción en lugar de 3 para reducir llamadas API
-  //    y asignaciones de memoria. Debounce de 200 ms + idle (300 ms máx.)
-  //    para que al pulsar «siguiente» la URL ya esté caliente.
+  // Pre-cachear la siguiente canción con debounce.
   const preCacheTimeoutRef = useRef(null);
 
   useEffect(() => {

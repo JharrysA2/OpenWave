@@ -24,8 +24,7 @@ router = APIRouter()
 # spinner infinito en el cliente). 10 min > cualquier descarga real
 # (ffmpeg tiene timeout de 300 s por etapa).
 _SSE_MAX_SECONDS = 600.0
-# Igual que en /video/progress: GZipMiddleware retiene los frames pequeños de
-# un text/event-stream; identity deja pasar el SSE sin comprimir.
+# Evita que GZipMiddleware retenga los frames del SSE.
 _SSE_HEADERS = {
     "Cache-Control": "no-cache",
     "Content-Encoding": "identity",
@@ -47,9 +46,7 @@ async def start_download(video_id: str, request: Request):
     """Iniciar descarga de una canción."""
     require_valid_video_id(video_id)
     body = await request.json()
-    # Idempotencia rápida: si ya está descargada o hay una descarga en curso,
-    # no lanzar otro yt-dlp (la descarga automática y el botón manual pueden
-    # coincidir sobre la misma canción).
+    # Evita lanzar dos descargas para la misma canción.
     if get_mp3_path(video_id).exists():
         return {"ok": True, "already": True, "downloaded": True}
     if (download_progress.get(video_id) or {}).get("status") in (

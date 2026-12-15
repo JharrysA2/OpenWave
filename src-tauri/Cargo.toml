@@ -38,9 +38,7 @@ tauri-plugin-single-instance = "=2.4.5"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-# Acceso al WebView de GTK para reactivar el repintado cuando el documento
-# se queda oculto con la ventana visible (ver lib.rs). Son las mismas
-# versiones que ya usa Tauri en Linux; en el resto de plataformas no se compilan.
+# Acceso al WebView GTK para reactivar el repintado (ver lib.rs).
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
 webkit2gtk = "2.0"

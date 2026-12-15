@@ -50,12 +50,12 @@ describe("MusicCover", () => {
     expect(mainImg).toBeInTheDocument();
     // 176px visibles a 1x → 226px
     expect(mainImg.src).toContain("w226");
-    // Portada mediana → 576px (nunca 2048 por defecto)
+    // Portada mediana: 576px, no 2048.
     const { container: big } = render(
       <MusicCover src="https://lh3.googleusercontent.com/abc=h120" alt="" displaySize={400} />,
     );
     expect(big.querySelector("img:not([aria-hidden])").src).toContain("w576");
-    // En pantalla 2x sube a 576px para una card de 200px
+    // En 2x, una card de 200px usa 576px.
     const original = window.devicePixelRatio;
     Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 2 });
     try {
@@ -92,14 +92,12 @@ describe("MusicCover", () => {
     const { container } = render(
       <MusicCover src="https://lh3.googleusercontent.com/abc=h120" alt="" />,
     );
-    // Empieza por la resolución adecuada (226px para 176px visibles a 1x)
+    // Empieza por la resolución adecuada: 226px.
     let img = container.querySelector("img:not([aria-hidden])");
     expect(img.src).toContain("w226");
 
-    // Cadena de fallback completa: elegida primero, luego el resto de menor a
-    // mayor para no saltar a la 2048px en cuanto falle una pequeña.
+    // Fallback: elegida primero y luego de menor a mayor.
     //    Ciclo: error directo → proxy → error proxy → siguiente tamaño
-    //    5 tamaños: 226 → 120 → 576 → 1200 → 2048 = 5 ciclos = 10 errores
     //    Después: fallback icon
 
     const expectedSizes = ["w226", "w120", "w576", "w1200", "w2048"];
@@ -129,7 +127,7 @@ describe("MusicCover", () => {
     fireEvent.error(img1);
     const img2 = container.querySelector("img:not([aria-hidden])");
     expect(img2.src).toContain("/thumbnail-proxy");
-    // Error en proxy → NO fallback, sino el siguiente tamaño más ligero (w120)
+    // Tras el proxy pasa al siguiente tamaño más ligero (w120).
     fireEvent.error(img2);
     const img3 = container.querySelector("img:not([aria-hidden])");
     expect(img3.src).toContain("w120");
@@ -164,7 +162,7 @@ describe("MusicCover", () => {
   });
 
   it("should use the SMALLEST YouTube image for blur placeholder", () => {
-    // displaySize 400 → principal hqdefault (480), placeholder mqdefault (320)
+    // displaySize 400: hqdefault (480) y placeholder mqdefault (320).
     const { container } = render(
       <MusicCover src="https://i.ytimg.com/vi/test789/hqdefault.jpg" alt="" displaySize={400} />,
     );
@@ -279,7 +277,7 @@ describe("MusicCover", () => {
     const mainImg = container.querySelector("img:not([aria-hidden])");
     expect(mainImg.src).toBe("http://127.0.0.1:8765/music/covers/abc.jpg");
     expect(mainImg).not.toHaveAttribute("srcset");
-    // No se pide una remota pequeña solo para el placeholder si ya hay local
+    // Con portada local no se pide remota para el placeholder.
     expect(container.querySelector("img.ow-cover-blur")).toBeNull();
   });
 
@@ -295,12 +293,12 @@ describe("MusicCover", () => {
     expect(img).toBeInTheDocument();
     expect(img.style.opacity).not.toBe("0");
     expect(img.style.visibility ?? "").not.toBe("hidden");
-    // El placeholder ligero queda detrás, sin filter blur inline
+    // El placeholder queda detrás, sin filter blur inline.
     const placeholder = container.querySelector("img.ow-cover-blur");
     expect(placeholder).toBeInTheDocument();
     expect(placeholder.style.filter ?? "").toBe("");
     expect(placeholder.style.transform ?? "").toBe("");
-    // Aunque llegue load, no se vuelve a ocultar
+    // Tras load no se oculta.
     fireEvent.load(img);
     expect(img.style.opacity).not.toBe("0");
   });

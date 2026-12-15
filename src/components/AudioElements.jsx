@@ -19,8 +19,7 @@ export function AudioElements({
     hidden: true,
     onTimeUpdate: (e) => {
       if (e.target !== audioRef.current) return;
-      // Mientras playSong carga otra canción, los eventos del audio anterior
-      // no deben actualizar el reloj ni registrar la canción nueva.
+      // Ignorar eventos del audio anterior mientras carga otra canción.
       if (loadingRef?.current) return;
       progressRef.current = e.target.currentTime;
       const song30 = currentlyPlayingSongRef.current;
@@ -37,10 +36,7 @@ export function AudioElements({
         api.logHistory(song30, toast);
       }
     },
-    // El estado de reproducción lo manda el elemento REAL, no solo las
-    // llamadas de usePlayer: si un play() queda pendiente mientras la
-    // ventana está oculta (o el navegador lo reanuda solo), la barra y el
-    // botón se quedaban en pausa aunque la canción sonara.
+    // El estado real del audio manda sobre las llamadas de usePlayer.
     onPlay: (e) => {
       if (e.target === audioRef.current) setIsPlaying?.(true);
     },
@@ -53,8 +49,7 @@ export function AudioElements({
       setIsPlaying?.(false);
     },
     onEnded: (e) => {
-      // Solo el audio actual decide el fin de canción: el siguiente del
-      // crossfade puede terminar/limpiarse sin disparar un salto doble.
+      // Solo el audio actual dispara el cambio de canción.
       if (e.target !== audioRef.current || loadingRef?.current) return;
       handleSongEnded?.();
     },
@@ -67,10 +62,7 @@ export function AudioElements({
       //    (posición/total inconsistentes hasta que termina el swap).
       //    También bloquea el NaN/0 que dispara el audio saliente cuando
       //    performCrossfade le hace src="".
-      //    No se ignora por loadingRef: al cargar una canción nueva su
-      //    metadata llega mientras loadingRef es true, y si la canción traía
-      //    duration 0 (historial/quick-picks/descargas) la barra se quedaba
-      //    en 0 % para siempre aunque el audio avanzara.
+      // Aceptar metadata durante la carga: canciones con duration 0 necesitan la real.
       if (e.target !== audioRef.current) return;
       if (Number.isFinite(e.target.duration) && e.target.duration > 0) {
         setDuration(e.target.duration);

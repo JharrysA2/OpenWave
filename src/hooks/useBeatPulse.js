@@ -169,8 +169,7 @@ export function useBeatPulse({ audioRef, enabled = false, videoId = "", download
       if (fallo) return;
       reanudar(ctx);
       const sonando = sincronizar();
-      // Con el audio principal en pausa no se analiza energía vieja ni se
-      // intenta reanudar la copia 33 veces por segundo.
+      // No analizar en pausa.
       if (!sonando) return;
       if (ctx.state !== "running" || !analyser) return;
 

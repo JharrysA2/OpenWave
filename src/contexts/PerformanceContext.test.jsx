@@ -283,8 +283,7 @@ describe("app-hidden → app-sleep — ciclo de congelado por visibilidad", () =
         configurable: true,
         get: () => value,
       });
-      // En Tauri documento oculto = ventana oculta; la ventana visible con
-      // documento hidden (WebKitGTK obsoleto) tiene su propio describe.
+      // En Tauri, documento oculto equivale a ventana oculta.
       tauri.visible = value !== "hidden";
       document.dispatchEvent(new Event("visibilitychange"));
     });

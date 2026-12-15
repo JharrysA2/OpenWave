@@ -38,22 +38,7 @@ const getGreetingIcon = () => {
   return Ic.moon(22);
 };
 
-/**
- * Feed de la home desde el backend (4 endpoints en paralelo).
- *
- * Cada sección tiene su propio estado (loading → ready/failed): mientras
- * carga se muestra su esqueleto, y las cards definitivas se pintan una sola
- * vez cuando responde. Un fallo definitivo (reintentos agotados) o arrancar
- * sin conexión habilita el fallback local (historial/descargas) o la omite;
- * nunca se pintan cards de fallback que luego se sustituyan por las reales.
- * `settled` distingue "cargando" de "vacío de verdad" para no parpadear el
- * estado vacío mientras viajan las peticiones.
- *
- * Reintentos: en el primer arranque el backend está en frío y /trending,
- * /home/for-you y /home/albums tardan más de 10 s (timeout de api.get); sin
- * reintento la sección no llegaba a aparecer en toda la sesión. Solo se
- * reintenta ante error/timeout — una respuesta vacía es definitiva.
- */
+/** Carga las secciones de Inicio; cada una tiene su estado y reintentos. */
 const RETRY_DELAYS_MS = [5_000, 10_000, 20_000];
 
 function initialFeedStatus() {
@@ -61,8 +46,7 @@ function initialFeedStatus() {
     typeof navigator !== "undefined" &&
     typeof navigator.onLine === "boolean" &&
     navigator.onLine === false;
-  // Las secciones de red no existen sin internet: se dan por fallidas desde
-  // el primer render para no mostrar esqueletos que nunca se van a llenar.
+  // Sin conexión, las secciones de red arrancan como fallidas.
   return {
     recents: "loading",
     forYou: offline ? "failed" : "loading",
@@ -94,10 +78,7 @@ function useHomeFeed() {
       setFeedStatus((prev) => (prev[key] === estado ? prev : { ...prev, [key]: estado }));
     };
     const load = async (key, path, needsNet = false) => {
-      // Sin conexión solo se pide lo local (/home/quick-picks): las fuentes
-      // de YouTube (Para ti, Tendencias, Álbumes) se omiten al instante en vez
-      // de encadenar timeouts/reintentos; el historial/descargas locales
-      // cubren sus secciones.
+      // Sin conexión solo se pide /home/quick-picks.
       if (needsNet && offline()) {
         marcar(key, "failed");
         return;
@@ -117,20 +98,15 @@ function useHomeFeed() {
           if (alive && items.length > 0) {
             setFeed((prev) => ({ ...prev, [key]: items }));
           }
-          // Respuesta definitiva (con datos o vacía): la sección ya no está
-          // cargando; si vino vacía, Home usa el respaldo local UNA vez.
+          // Respuesta definitiva: la sección ya no carga.
           marcar(key, "ready");
           return;
         } catch {
-          // Sin conexión no tiene sentido encadenar reintentos del endpoint
-          // local: se pasa al respaldo (descargas/historial) de inmediato.
           if (offline()) {
             marcar(key, "failed");
             return;
           }
-          // Error/timeout: puede ser el backend en frío. Se mantiene el
-          // esqueleto y se reintenta; el fallback local solo entra cuando se
-          // agotan los reintentos (fallo definitivo) o no hay conexión.
+          // Reintentar en frío antes de dar la sección por fallida.
         }
       }
       marcar(key, "failed");
@@ -150,8 +126,7 @@ function useHomeFeed() {
     };
   }, []);
 
-  // Todas las claves siempre presentes: evita que un render intermedio deje
-  // una sección «undefined» y provoque parpadeos de esqueleto/contenido.
+  // Mantener todas las claves presentes en cada render.
   const sections = {
     recents: feedStatus.recents || "loading",
     forYou: feedStatus.forYou || "loading",
@@ -181,12 +156,7 @@ function SectionHeader({ children, delay = 120 }) {
 /** Ancho fijo de tarjeta dentro de una banda (fila única con scroll-x). */
 const SHELF_CARD = "0 0 180px";
 
-/**
- * Ordena el respaldo local por `lastPlayedAt` descendente, igual que
- * /home/quick-picks. El historial de /history llega por reproducciones
- * (`play_count DESC`); sin este orden, Recientes cambiaba de criterio al caer
- * al fallback. Si no hay fechas, conserva el orden recibido.
- */
+/** Ordena por lastPlayedAt descendente como /home/quick-picks. */
 function ordenarPorReciente(items) {
   if (!Array.isArray(items) || items.length < 2) return Array.isArray(items) ? items : [];
   return items
@@ -202,16 +172,7 @@ function ordenarPorReciente(items) {
     .map(({ item }) => item);
 }
 
-/**
- * Banda horizontal de una sección: fila única con scroll horizontal y
- * arrastre con el ratón (useDragScroll) en lugar de rejilla apilada — el
- * inicio deja de verse amontonado y el resto de la fila se ve arrastrando
- * (shift+rueda y trackpad, en horizontal, ya funcionan nativos).
- *
- * El aire de padding (compensado arriba con margen negativo para no separar
- * el header) da sitio al glow/float de las tarjetas y a la barra de scroll
- * horizontal sin que se recorten ni cambie el ritmo entre secciones.
- */
+/** Fila horizontal desplazable y arrastrable con el ratón. */
 function Shelf({ testid, children }) {
   const { ref, onMouseDown, onClickCapture, onDragStart } = useDragScroll();
   return (
@@ -227,8 +188,7 @@ function Shelf({ testid, children }) {
         gap: SPACING.card.gap,
         overflowX: "auto",
         overflowY: "hidden",
-        // WebKitGTK ancla el scroll al último elemento hover/medido: en
-        // bandas horizontales con hover eso provoca saltos al desplazar.
+        // Evitar saltos de anclaje de scroll en bandas horizontales.
         overflowAnchor: "none",
         padding: "20px 6px 16px 0",
         marginTop: "-20px",
@@ -240,8 +200,7 @@ function Shelf({ testid, children }) {
   );
 }
 
-/** Sección en carga: hueso de cabecera + banda de esqueletos con la
- *  misma geometría que Shelf. No pinta títulos que luego cambien/desaparezcan. */
+/** Esqueleto con la misma geometría que Shelf. */
 function SkeletonShelf({ testid }) {
   return (
     <div data-testid={testid}>
@@ -301,11 +260,7 @@ function SkeletonShelf({ testid }) {
   );
 }
 
-/**
- * Tarjeta de la rejilla: canción, álbum o cualquier entidad con cover.
- * Estilo congelado: sin backdrop-filter por tarjeta (regresión de GPU),
- * glow 16px de acento solo cuando está sonando.
- */
+/** Tarjeta de la rejilla de Inicio. */
 function FeedCard({
   item,
   index,
@@ -317,7 +272,7 @@ function FeedCard({
   openOptions,
 }) {
   const isPlaying = Boolean(item.videoId) && currentSong?.videoId === item.videoId;
-  // Superficie plana; la tarjeta en reproducción se distingue por el tinte.
+  // La tarjeta en reproducción se distingue por el tinte.
   const cardShadow = "none";
   return (
     <div
@@ -326,12 +281,9 @@ function FeedCard({
       onClick={onClick}
       style={{
         ...ANIMATIONS.fadeSlideUp(160 + Math.min(index, 10) * 45),
-        // Sin backdrop-filter por tarjeta (regresión de rendimiento, mismo
-        // criterio que LibraryCard): sobre la rejilla plana era imperceptible.
         backdropFilter: undefined,
         WebkitBackdropFilter: undefined,
-        // Hover por CSS (:hover en index.html) con variables: sin handlers JS,
-        // sin transition ni transform por tarjeta durante el scroll.
+        // Hover por CSS con variables; sin handlers JS por tarjeta.
         "--ow-card-bg": isPlaying ? withAlpha(accentColor, "22") : COLORS.surfaceCard,
         "--ow-card-hover-bg": isPlaying ? withAlpha(accentColor, "2e") : COLORS.surfaceCardHover,
         "--ow-card-border": COLORS.borderSubtle,
@@ -573,15 +525,12 @@ export default function HomeView({
 }) {
   const { feed, sections, settled } = useHomeFeed();
 
-  // Mientras una sección carga NO se pintan cards de respaldo que luego se
-  // sustituirían: se muestra su esqueleto y las cards aparecen una sola vez.
+  // Mientras una sección carga se muestra su esqueleto, no el respaldo.
   const recentsLoading = sections.recents === "loading";
   const forYouLoading = sections.forYou === "loading";
   const trendingLoading = sections.trending === "loading";
   const albumsLoading = sections.albums === "loading";
 
-  // Secciones (rejilla apilada): datos reales o respaldo local solo cuando el
-  // endpoint ya terminó (vacío o fallo definitivo/offline).
   const baseRecents = React.useMemo(
     () => ordenarPorReciente(history.length > 0 ? history : downloads),
     [history, downloads],
@@ -594,7 +543,6 @@ export default function HomeView({
       ),
     [feed.recents, recentsLoading, baseRecents],
   );
-  // Fallback de "Para ti": historial/descargas que no se ven ya en Recientes.
   const forYouItems = React.useMemo(() => {
     if (feed.forYou) return feed.forYou.slice(0, LIMITS.forYou);
     if (forYouLoading) return [];

@@ -47,8 +47,8 @@ describe("LibraryCard — hover declarativo (regresión del botón 'pegado')", (
     expect(play.style.background).toContain("167");
 
     fireEvent.mouseEnter(play);
-    // Nunca debe pasar a negro en hover (bug: rgba(0,0,0,.75) hardcodeado).
-    // Sin transform: durante el scroll no debe crear capas por botón/tarjeta.
+    // El hover no debe pasar a negro.
+    // Sin transform durante el scroll.
     expect(play.style.background).toContain("167");
     expect(play.style.transform ?? "").toBe("");
 
@@ -119,7 +119,7 @@ describe("LibraryCard — hover declarativo (regresión del botón 'pegado')", (
     expect(card).toHaveClass("ow-card");
     expect(card.style.contentVisibility ?? "").toBe("");
     expect(card.style.transform ?? "").toBe("");
-    // El hover vive en CSS (:hover) usando estas variables, sin handlers JS
+    // El hover vive en CSS con variables, sin handlers JS.
     expect(card.style.getPropertyValue("--ow-card-bg")).toBeTruthy();
     expect(card.style.getPropertyValue("--ow-card-hover-bg")).not.toBe(
       card.style.getPropertyValue("--ow-card-bg"),

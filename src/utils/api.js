@@ -46,8 +46,7 @@ export class ApiError extends Error {
 
 const apiCache = new Map();
 
-// Respuestas dinámicas que nunca deben servirse desde la caché de 5 min
-// (el estado del vídeo cambia mientras se prepara o al borrar la caché).
+// Rutas que no se cachean porque su estado cambia.
 const DYNAMIC_PATHS = ["/video/status/", "/video/progress/"];
 function isDynamicPath(path) {
   return DYNAMIC_PATHS.some((prefix) => path.startsWith(prefix));
@@ -105,8 +104,7 @@ function invalidatePrefix(prefix) {
 function normalizeThumbsHD(data) {
   if (!data || typeof data !== "object") return data;
 
-  // Array de canciones/artistas: portada local primero si ya está descargada
-  // (funciona sin internet en cualquier lista que pase por api.get).
+  // Añadir portada local y thumbnails HD a listas de canciones.
   if (Array.isArray(data)) {
     return data.map((item) =>
       item && typeof item === "object" ? withLocalCover(withHDThumbnails(item)) : item,
@@ -353,8 +351,7 @@ export const api = {
             thumbnail: s.thumbnail || "",
             thumbnails: Array.isArray(s.thumbnails) ? s.thumbnails : [],
             duration: s.duration || 0,
-            // Marcas locales del backend: reproducción desde el MP3 de disco
-            // y portada local (covers/) — funcionan sin internet.
+            // Marcas locales para reproducir sin conexión.
             downloaded: !!s.downloaded,
             coverLocal: s.coverLocal || "",
           }),
@@ -448,8 +445,7 @@ export const api = {
 
   fetchDownloads: (toast) =>
     api
-      // _skipCache: el backend lee la BD y el disco (barato); así una descarga
-      // manual o automática aparece al momento en vez de esperar 5 minutos.
+      // Sin caché para reflejar descargas al instante.
       .get("/downloads", { _skipCache: true })
       .then((d) => d || [])
       .catch((err) => {

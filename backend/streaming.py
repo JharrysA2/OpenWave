@@ -582,10 +582,10 @@ async def upstream_range_stream(
 
     Chromium solo considera seekable un ``<audio>`` si recibe 206 +
     ``Content-Range`` (envía ``Range: bytes=0-`` ya en la PRIMERA petición).
-    Sin eso, marca el recurso como no-seekable y ``audio.currentTime = t``
-    reinicia la reproducción desde 0. Por eso el proxy de audio debe poder
-    responder rangos: aquí se pide al upstream exactamente el rango que pidió
-    el navegador, con impersonación TLS de Chrome (curl_cffi) para evitar 403.
+    WebKitGTK no lo envía, y googlevideo estrangula el 200 completo (~7 s
+    hasta ``canplay``); por eso si no llega ``Range`` se pide ``bytes=0-``
+    igualmente. Con el rango que pida el navegador se reenvía exactamente,
+    con impersonación TLS de Chrome (curl_cffi) para evitar 403.
 
     Returns:
         ``(status, headers, body)``:
@@ -604,8 +604,11 @@ async def upstream_range_stream(
             video_id, quality, force_refresh=force_refresh
         )
         req_headers = dict(base_headers or {})
-        if range_header:
-            req_headers["Range"] = range_header
+        # WebKitGTK pide el audio inicial SIN cabecera Range. Googlevideo
+        # responde 200 y estrangula la descarga progresiva (la canción tarda
+        # ~7 s en arrancar); con Range: bytes=0- responde 206 al instante y
+        # además queda seekable. Si el navegador ya mandó su rango, se respeta.
+        req_headers["Range"] = range_header or "bytes=0-"
         session = curl_requests.AsyncSession(impersonate="chrome")
         try:
             resp = await session.get(

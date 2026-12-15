@@ -382,9 +382,11 @@ describe("usePlayer", () => {
     expect(result.current.currentSong?.videoId).toBe("songA");
 
     // Colocar el progreso en el rango de disparo: timeLeft ∈ (0.5, 1.2]
-    result.current.progressRef.current = 199.2; // timeLeft = 0.8s
-    result.current.setDuration(200);
-    result.current.setIsPlaying(true);
+    act(() => {
+      result.current.progressRef.current = 199.2; // timeLeft = 0.8s
+      result.current.setDuration(200);
+      result.current.setIsPlaying(true);
+    });
 
     // Esperar al tick de 300ms + el fade de 1s
     await act(async () => {
@@ -474,9 +476,11 @@ describe("usePlayer", () => {
     });
 
     // Disparar el crossfade: timeLeft ∈ (0.5, 10.2]
-    result.current.progressRef.current = 199.2; // timeLeft = 0.8s
-    result.current.setDuration(200);
-    result.current.setIsPlaying(true);
+    act(() => {
+      result.current.progressRef.current = 199.2; // timeLeft = 0.8s
+      result.current.setDuration(200);
+      result.current.setIsPlaying(true);
+    });
 
     // Esperar a que el intervalo de 300ms lo dispare
     await act(async () => {
@@ -534,8 +538,8 @@ describe("usePlayer", () => {
 
     const audio1 = result.current.audioRef.current;
     const audio2 = result.current.nextAudioRef.current;
-    // El fade-in arrancó: el elemento siguiente tiene el stream cargado
-    expect(audio2.getAttribute("src")).toContain("stream.example.com");
+    // El fade-in arrancó: el elemento siguiente usa el proxy con Range
+    expect(audio2.getAttribute("src")).toContain("/stream/play/songB");
 
     act(() => result.current.cancelCrossfade());
 
@@ -931,6 +935,63 @@ describe("usePlayer", () => {
     expect(result.current.currentSong?.videoId).toBe("restart");
   });
 
+  it("playSong usa el proxy del backend en el primer intento (sin pedir /stream-url)", async () => {
+    let streamUrlCalls = 0;
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((url) => {
+      const u = String(url);
+      if (u.includes("/stream-url/")) streamUrlCalls += 1;
+      if (u.includes("/queue/")) return jsonResponse({ tracks: [] });
+      return jsonResponse({});
+    });
+    const audio = createMockAudio(200);
+    const { result } = renderHook(() => usePlayer());
+    result.current.audioRef.current = audio;
+
+    await act(async () => {
+      await result.current.playSong({ videoId: "proxyfirst", title: "Proxy" });
+    });
+
+    expect(audio.src).toContain("/stream/play/proxyfirst?quality=standard");
+    expect(audio.src).not.toContain("stream.example.com");
+    expect(streamUrlCalls).toBe(0);
+    expect(audio.play).toHaveBeenCalledTimes(1);
+    expect(result.current.streamLoading).toBe(false);
+    fetchSpy.mockRestore();
+  });
+
+  it("playSong reintenta con la URL directa si el proxy falla", async () => {
+    let playCalls = 0;
+    const audio = createMockAudio(200);
+    audio.play = vi.fn(() => {
+      playCalls += 1;
+      return playCalls === 1 ? Promise.reject(new Error("proxy caído")) : Promise.resolve();
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((url) => {
+      const u = String(url);
+      if (u.includes("/stream-url/fallback")) {
+        return jsonResponse({
+          url: "https://stream.example.com/fallback.mp4",
+          headers: {},
+          duration: 200,
+        });
+      }
+      if (u.includes("/queue/")) return jsonResponse({ tracks: [] });
+      return jsonResponse({});
+    });
+    const { result } = renderHook(() => usePlayer());
+    result.current.audioRef.current = audio;
+
+    await act(async () => {
+      await result.current.playSong({ videoId: "fallback", title: "Fallback" });
+    });
+
+    expect(audio.play).toHaveBeenCalledTimes(2);
+    expect(audio.src).toBe("https://stream.example.com/fallback.mp4");
+    expect(result.current.streamLoading).toBe(false);
+    expect(result.current.isPlaying).toBe(true);
+    fetchSpy.mockRestore();
+  });
+
   it("playSong avisa con toast cuando fallan ambos intentos y no queda «sonando»", async () => {
     // Política de errores de reproducción (v1): ambos intentos fallidos →
     // mensaje flotante (variant "error") + isPlaying revertido a false.
@@ -982,30 +1043,21 @@ describe("usePlayer", () => {
   }
 
   it("playSong viejo no pisa ni pausa a la canción nueva cuando llega tarde", async () => {
-    let resolveSlow;
-    const slowStream = new Promise((r) => {
-      resolveSlow = r;
+    let resolveSlowPlay;
+    const slowPlay = new Promise((r) => {
+      resolveSlowPlay = r;
     });
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((url) => {
       const u = String(url);
-      if (u.includes("/stream-url/slow")) {
-        return slowStream.then(() =>
-          jsonResponse({ url: "https://stream.example.com/slow.mp4", headers: {}, duration: 200 }),
-        );
-      }
-      if (u.includes("/stream-url/fast")) {
-        return jsonResponse({
-          url: "https://stream.example.com/fast.mp4",
-          headers: {},
-          duration: 200,
-        });
-      }
-      if (u.includes("/stream/play/")) return jsonResponse({});
       if (u.includes("/queue/")) return jsonResponse({ tracks: [] });
       return jsonResponse({});
     });
-    const { result } = renderHook(() => usePlayer());
     const audio = createMockAudio(200);
+    audio.play = vi
+      .fn()
+      .mockImplementationOnce(() => slowPlay)
+      .mockResolvedValue(undefined);
+    const { result } = renderHook(() => usePlayer());
     result.current.audioRef.current = audio;
     const slowSong = { videoId: "slow", title: "Lenta" };
     const fastSong = { videoId: "fast", title: "Nueva" };
@@ -1014,23 +1066,25 @@ describe("usePlayer", () => {
     act(() => {
       pendingSlow = result.current.playSong(slowSong);
     });
-    await waitFor(() => expect(result.current.currentSong?.videoId).toBe("slow"));
+    // El primer intento (proxy) ya arrancó play() y quedó pendiente.
+    await waitFor(() => expect(audio.play).toHaveBeenCalledTimes(1));
+    expect(result.current.currentSong?.videoId).toBe("slow");
 
     await act(async () => {
       await result.current.playSong(fastSong);
     });
     expect(result.current.currentSong?.videoId).toBe("fast");
-    expect(audio.src).toContain("fast");
-    expect(audio.play).toHaveBeenCalledTimes(1);
+    expect(audio.src).toContain("/stream/play/fast");
+    expect(audio.play).toHaveBeenCalledTimes(2);
 
     await act(async () => {
-      resolveSlow();
+      resolveSlowPlay();
       await pendingSlow;
     });
 
     expect(result.current.currentSong?.videoId).toBe("fast");
-    expect(audio.src).toContain("fast");
-    expect(audio.play).toHaveBeenCalledTimes(1);
+    expect(audio.src).toContain("/stream/play/fast");
+    expect(audio.play).toHaveBeenCalledTimes(2);
     expect(result.current.isPlaying).toBe(true);
     expect(result.current.streamLoading).toBe(false);
     fetchSpy.mockRestore();
@@ -1119,33 +1173,21 @@ describe("usePlayer", () => {
   });
 
   it("pausar mientras carga cancela el playSong pendiente", async () => {
-    let resolveSlow;
-    const slowStream = new Promise((r) => {
-      resolveSlow = r;
+    let resolvePlay;
+    const pendingPlay = new Promise((r) => {
+      resolvePlay = r;
     });
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((url) => {
-      const u = String(url);
-      if (u.includes("/stream-url/pausedload")) {
-        return slowStream.then(() =>
-          jsonResponse({
-            url: "https://stream.example.com/pausedload.mp4",
-            headers: {},
-            duration: 200,
-          }),
-        );
-      }
-      if (u.includes("/queue/")) return jsonResponse({ tracks: [] });
-      return jsonResponse({});
-    });
-    const { result } = renderHook(() => usePlayer());
     const audio = createMockAudio(200);
+    audio.play = vi.fn(() => pendingPlay);
+    const { result } = renderHook(() => usePlayer());
     result.current.audioRef.current = audio;
 
     let pending;
     act(() => {
       pending = result.current.playSong({ videoId: "pausedload", title: "Lenta" });
     });
-    await waitFor(() => expect(result.current.currentSong?.videoId).toBe("pausedload"));
+    await waitFor(() => expect(audio.play).toHaveBeenCalledTimes(1));
+    expect(result.current.streamLoading).toBe(true);
 
     await act(async () => {
       result.current.togglePlay();
@@ -1154,15 +1196,14 @@ describe("usePlayer", () => {
     expect(result.current.streamLoading).toBe(false);
 
     await act(async () => {
-      resolveSlow();
+      resolvePlay();
       await pending;
     });
 
-    expect(audio.src).not.toContain("stream.example.com");
-    expect(audio.play).not.toHaveBeenCalled();
+    // El playSong cancelado no reintenta ni reactiva la reproducción.
     expect(result.current.isPlaying).toBe(false);
     expect(result.current.streamLoading).toBe(false);
-    fetchSpy.mockRestore();
+    expect(audio.play).toHaveBeenCalledTimes(1);
   });
 
   it("handleSongEnded should ignore the event while a crossfade is active", async () => {
@@ -1184,9 +1225,11 @@ describe("usePlayer", () => {
     });
 
     // Iniciar crossfade: timeLeft ∈ (0.5, 10.2]
-    result.current.progressRef.current = 199.2;
-    result.current.setDuration(200);
-    result.current.setIsPlaying(true);
+    act(() => {
+      result.current.progressRef.current = 199.2;
+      result.current.setDuration(200);
+      result.current.setIsPlaying(true);
+    });
 
     await act(async () => {
       await new Promise((r) => setTimeout(r, 400));

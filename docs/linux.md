@@ -586,9 +586,15 @@ cristal normal (`backdrop-filter: blur(10px)` en capa de fondo separada).
   `WEBKIT_SKIA_ENABLE_CPU_RENDERING=1` todas se pintan y el compositor sigue
   acelerado. `main.rs` activa esa variable si detecta una GPU AMD, salvo que
   la persona ya la haya fijado.
+- **Arranque de audio sin espera de ~7 s**: WebKitGTK pide el `<audio>` inicial
+  sin `Range`; googlevideo responde 200 y estrangula la descarga (en pruebas,
+  `canplay` a los 7,8 s). `/stream/play` inyecta `Range: bytes=0-` si el
+  navegador no manda rango y `usePlayer` usa el proxy como primer intento
+  (directo como fallback, también en el crossfade). Con la URL caliente
+  `canplay` baja a ~0,5 s y en frío a ~2,8 s (incluye yt-dlp).
 - Se conserva la retirada de la transición global de `--neon` en `:root` y las
-  pruebas de regresión de `MusicCover`, `HomeView`, `useDragScroll` y portadas
-  locales.
+  pruebas de regresión de `MusicCover`, `HomeView`, `useDragScroll`, portadas
+  locales y proxy de audio con `Range`.
 
 ### Variables aplicadas por `main.rs`
 

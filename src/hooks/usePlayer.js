@@ -497,26 +497,13 @@ export function usePlayer(
         }
       }
 
-      // Obtener stream URL
-      let streamUrl = null;
-      if (nextSongLocal.downloaded) {
-        // Descargada: usar el MP3 local del backend (funciona offline)
-        streamUrl = `${api.base}/stream/${nextSongLocal.videoId}`;
-      } else {
-        const cacheKey = `${nextSongLocal.videoId}|${qualityRef.current}`;
-        const cached = streamCacheRef.current[cacheKey];
-        if (cached?.url) {
-          streamUrl = cached.url;
-          delete streamCacheRef.current[cacheKey]; // consumir cache
-        } else {
-          try {
-            const d = await api.get(
-              `/stream-url/${nextSongLocal.videoId}?quality=${qualityRef.current}`,
-            );
-            streamUrl = d?.url;
-          } catch {}
-        }
-      }
+      // Stream a usar: MP3 local si está descargada; si no, el proxy del
+      // backend (que añade Range: bytes=0- al upstream para que googlevideo
+      // no estrangule el 200 inicial). La URL directa de googlevideo tarda
+      // ~7 s en dar canplay en WebKitGTK; el proxy lo hace en <1 s.
+      const streamUrl = nextSongLocal.downloaded
+        ? `${api.base}/stream/${nextSongLocal.videoId}`
+        : `${api.base}/stream/play/${nextSongLocal.videoId}?quality=${qualityRef.current}`;
       // Red de seguridad (failSafely): si el crossfade falla por sí solo —
       //    sin abort del usuario — y la canción actual ya terminó mientras
       //    esperábamos el stream, nadie volverá a disparar onEnded → avanzar
@@ -999,26 +986,30 @@ export function usePlayer(
       //    Crossfade SOLO se activa cuando handleSongEnded lo habilita
       //    (crossfadeEnabledRef). Así el fade-in solo ocurre al final
       //    natural de la canción y NO en saltos manuales (handleNext/Prev).
-      let usedProxy = false;
       // Canción descargada (o preparada por la calidad Alta): primer intento
       // con el MP3 local del backend (GET /stream/{id}, disponible sin
-      // internet). Si el archivo no existe, play() rechaza y el bucle
-      // reintenta con streaming online.
+      // internet). Para streaming se usa SIEMPRE el proxy del backend primero:
+      // WebKitGTK no manda Range en la petición inicial y googlevideo
+      // estrangula el 200 completo (~7 s hasta canplay); el proxy inyecta
+      // Range: bytes=0- y responde 206 al instante. La URL directa queda como
+      // segundo intento si el proxy falla.
       const tryLocalFirst = preferLocal;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           const useLocal = tryLocalFirst && attempt === 0;
+          const useProxy = !useLocal && (tryLocalFirst || attempt === 0);
           let d = null;
-          if (!useLocal) {
+          if (!useLocal && !useProxy) {
+            // Segundo intento (directo): resolver/obtener URL de googlevideo.
             const cacheKey = `${song.videoId}|${qualityRef.current}`;
             d = streamCacheRef.current[cacheKey];
             if (d) {
               delete streamCacheRef.current[cacheKey]; // consumir cache
-            } else if (attempt === 0) {
+            } else {
               d = await api.get(`/stream-url/${song.videoId}?quality=${qualityRef.current}`);
             }
             if (!vigente()) return;
-            if (!d?.url && attempt === 0) throw new Error("No stream URL");
+            if (!d?.url) throw new Error("No stream URL");
           }
 
           // Actualizar duración con la del stream si es más precisa
@@ -1034,9 +1025,9 @@ export function usePlayer(
           }
           const srcUrl = useLocal
             ? `${api.base}/stream/${song.videoId}`
-            : attempt === 0 && !usedProxy
-              ? d.url
-              : `${api.base}/stream/play/${song.videoId}?quality=${qualityRef.current}`;
+            : useProxy
+              ? `${api.base}/stream/play/${song.videoId}?quality=${qualityRef.current}`
+              : d.url;
           currentAudio.src = srcUrl;
           // Si el usuario movió la barra mientras cargaba, se respeta.
           const inicio = pendingSeekRef.current ?? startFrom;
@@ -1060,14 +1051,19 @@ export function usePlayer(
           // Si llegamos aquí, la reproducción fue exitosa
           break;
         } catch (e) {
-          // Un playSong viejo abortado por otra canción no reintenta con el
-          // proxy ni marca en pausa la canción que sí está sonando.
+          // Un playSong viejo abortado por otra canción no reintenta ni
+          // marca en pausa la canción que sí está sonando.
           if (!vigente()) return;
           if (attempt === 0) {
-            // Primer intento falló → reintentar con proxy (la supresión de
-            // errores sigue activa también durante el intento proxy).
-            console.warn("Direct playback failed, retrying with proxy:", e?.message);
-            usedProxy = true;
+            // Primer intento falló → reintentar por la otra vía (local→proxy
+            // o proxy→directo); la supresión de toasts sigue activa durante
+            // el reintento.
+            console.warn(
+              tryLocalFirst
+                ? "Local playback failed, retrying with proxy:"
+                : "Proxy playback failed, retrying direct:",
+              e?.message,
+            );
             proxyRetryRef.current = true;
             if (proxyRetryTimerRef.current) clearTimeout(proxyRetryTimerRef.current);
             proxyRetryTimerRef.current = setTimeout(() => {

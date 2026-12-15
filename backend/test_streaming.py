@@ -447,3 +447,69 @@ class TestInFlightCoordination:
 
         assert len(results) == 2
         assert results[0][1] == results[1][1]  # Ambos obtienen misma URL
+
+
+class TestUpstreamRangeStream:
+    """El proxy inyecta Range: bytes=0- cuando WebKit no manda Range."""
+
+    class _Resp:
+        def __init__(self, body: bytes):
+            self.status_code = 206
+            self.headers = {
+                "Content-Length": str(len(body)),
+                "Content-Range": f"bytes 0-{len(body) - 1}/{len(body)}",
+                "Accept-Ranges": "bytes",
+            }
+            self._body = body
+
+        async def aiter_content(self, chunk_size=65536):
+            yield self._body[:chunk_size]
+
+        async def aclose(self):
+            pass
+
+    class _Session:
+        def __init__(self, resp, sent):
+            self._resp = resp
+            self._sent = sent
+            self.closed = 0
+
+        async def get(self, url, headers=None, stream=True, timeout=None):
+            self._sent.append(dict(headers or {}))
+            return self._resp
+
+        async def close(self):
+            self.closed += 1
+
+    async def _run(self, mocker, range_header):
+        sent = []
+        resp = self._Resp(b"0123456789")
+        session = self._Session(resp, sent)
+        mocker.patch("curl_cffi.requests.AsyncSession", return_value=session)
+        mock_url = mocker.patch(
+            "streaming.get_audio_url",
+            new_callable=AsyncMock,
+            return_value=("https://upstream.test/audio", {"User-Agent": "UA"}),
+        )
+        status, out, body = await streaming.upstream_range_stream(
+            "vid", "standard", range_header
+        )
+        data = b"".join([chunk async for chunk in body])
+        return status, out, data, sent, session, mock_url
+
+    @pytest.mark.asyncio
+    async def test_sin_range_pide_bytes_0_al_upstream(self, mocker):
+        status, out, data, sent, session, _ = await self._run(mocker, None)
+        assert sent == [{"User-Agent": "UA", "Range": "bytes=0-"}]
+        assert status == 206
+        assert out["accept-ranges"] == "bytes"
+        assert data == b"0123456789"
+        assert session.closed == 1
+
+    @pytest.mark.asyncio
+    async def test_respeta_el_range_del_navegador(self, mocker):
+        status, out, data, sent, session, _ = await self._run(mocker, "bytes=10-19")
+        assert sent == [{"User-Agent": "UA", "Range": "bytes=10-19"}]
+        assert status == 206
+        assert data == b"0123456789"
+        assert session.closed == 1

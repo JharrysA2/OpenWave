@@ -2953,7 +2953,32 @@ export function LyricsView({
         />
       </div>
 
-      {/* Botones superiores: portada + ojo + configuración + cerrar */}
+      {/* Botón de portada: esquina contraria, arriba de la portada. */}
+      <div
+        data-testid="lyrics-panel-toggle-wrap"
+        aria-hidden={chromeHidden || undefined}
+        inert={chromeHidden ? "" : undefined}
+        style={{
+          position: "absolute",
+          top: "18px",
+          left: "22px",
+          zIndex: 10,
+          opacity: chromeHidden ? 0 : 1,
+          pointerEvents: chromeHidden ? "none" : "auto",
+          transition: "opacity .25s cubic-bezier(.16,1,.3,1)",
+        }}
+      >
+        <CollapseToggleButton
+          testId="lyrics-panel-toggle"
+          onClick={() => setPanelOpen((value) => !value)}
+          title={panelOpen ? "Ocultar portada" : "Mostrar portada"}
+          ariaLabel={panelOpen ? "Ocultar portada" : "Mostrar portada"}
+          expanded={panelOpen}
+          direction={panelOpen ? "left" : "right"}
+        />
+      </div>
+
+      {/* Botones superiores: ojo + configuración + cerrar */}
       <div
         data-testid="lyrics-top-controls"
         aria-hidden={chromeHidden || undefined}
@@ -2971,14 +2996,6 @@ export function LyricsView({
           transition: "opacity .25s cubic-bezier(.16,1,.3,1)",
         }}
       >
-        <CollapseToggleButton
-          testId="lyrics-panel-toggle"
-          onClick={() => setPanelOpen((value) => !value)}
-          title={panelOpen ? "Ocultar portada" : "Mostrar portada"}
-          ariaLabel={panelOpen ? "Ocultar portada" : "Mostrar portada"}
-          expanded={panelOpen}
-          direction={panelOpen ? "left" : "right"}
-        />
         {/* Ojo — oculta/muestra la letra sin abrir el modal */}
         <button
           onClick={() => updateSetting("lyricsVisible", !lyricsVisible)}

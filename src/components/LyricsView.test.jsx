@@ -2352,7 +2352,14 @@ describe("LyricsView — chrome que se desvanece a los 3 s", () => {
     expect(controls.style.opacity).toBe("1");
     expect(controls.style.pointerEvents).toBe("auto");
     expect(controls.style.transition).toContain("opacity .25s cubic-bezier(.16,1,.3,1)");
-    expect(controls).toContainElement(screen.getByTestId("lyrics-panel-toggle"));
+    // El botón de portada vive en la esquina contraria (arriba de la portada),
+    // no en el grupo de botones de arriba a la derecha.
+    const toggleWrap = screen.getByTestId("lyrics-panel-toggle-wrap");
+    expect(toggleWrap.style.position).toBe("absolute");
+    expect(toggleWrap.style.top).toBe("18px");
+    expect(toggleWrap.style.left).toBe("22px");
+    expect(controls).not.toContainElement(screen.getByTestId("lyrics-panel-toggle"));
+    expect(toggleWrap).toContainElement(screen.getByTestId("lyrics-panel-toggle"));
 
     rerender(
       <SettingsProvider>
@@ -2362,6 +2369,9 @@ describe("LyricsView — chrome que se desvanece a los 3 s", () => {
     expect(controls.style.opacity).toBe("0");
     expect(controls.style.pointerEvents).toBe("none");
     expect(controls).toHaveAttribute("aria-hidden", "true");
+    expect(toggleWrap.style.opacity).toBe("0");
+    expect(toggleWrap.style.pointerEvents).toBe("none");
+    expect(toggleWrap).toHaveAttribute("aria-hidden", "true");
   });
 
   it("mantiene el chrome visible mientras hay un modal de Letras abierto", async () => {

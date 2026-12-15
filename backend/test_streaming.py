@@ -98,7 +98,7 @@ class TestExtractAudioUrlSync:
     ):
         """La calidad pedida llega a la escalera de formatos y a la caché."""
         _extract_audio_url_sync("vid_q", "low")
-        mock_ydl.assert_called_once_with("vid_q", "", quality="low")
+        mock_ydl.assert_called_once_with("vid_q", "tv_embedded", quality="low")
         assert mock_cache.call_args.args[0] == "vid_q@low"
 
     @patch("streaming.get_cached_url", return_value=(None, None))
@@ -109,17 +109,16 @@ class TestExtractAudioUrlSync:
     ):
         """Un quality arbitrario (?quality=otra) degrada a estándar (whitelist)."""
         _extract_audio_url_sync("vid_bad_q", "otra")
-        mock_ydl.assert_called_once_with("vid_bad_q", "", quality="standard")
+        mock_ydl.assert_called_once_with("vid_bad_q", "tv_embedded", quality="standard")
         assert mock_cache.call_args.args[0] == "vid_bad_q"
 
     @patch("streaming.get_cached_url", return_value=(None, None))
     @patch("streaming._ydl_get_url", return_value=("https://stream.url/audio", {}))
     @patch("streaming.cache_url")
-    def test_ytdlp_success_default(self, mock_cache, mock_ydl, mock_get_cached):
-        """Si el default (android VR) funciona, debe devolver esa URL sin llamar a otros clients."""
+    def test_ytdlp_success_tv_embedded(self, mock_cache, mock_ydl, mock_get_cached):
+        """tv_embedded es el primer intento: una sola extracción y a caché."""
         url, headers = _extract_audio_url_sync("vid1")
-        # El default se llama SIN extractor_args (solo videoId + calidad)
-        mock_ydl.assert_called_once_with("vid1", "", quality="standard")
+        mock_ydl.assert_called_once_with("vid1", "tv_embedded", quality="standard")
         mock_cache.assert_called_once()
         assert url == "https://stream.url/audio"
 
@@ -135,13 +134,17 @@ class TestExtractAudioUrlSync:
         ],
     )
     @patch("streaming.cache_url")
-    def test_ytdlp_fallback_after_default_fails(
+    def test_ytdlp_fallback_after_tv_fails(
         self, mock_cache, mock_ydl, mock_get_cached, mock_cookies
     ):
-        """Si el default falla, debe intentar tv_embedded."""
+        """Si tv_embedded falla, debe intentar el client default (android)."""
         url, headers = _extract_audio_url_sync("vid2")
         assert url == "https://fallback.url"
         assert mock_cache.called
+        assert mock_ydl.call_args_list == [
+            call("vid2", "tv_embedded", quality="standard"),
+            call("vid2", "", quality="standard"),
+        ]
 
     @patch(
         "streaming._ydl_get_url_with_cookies", side_effect=RuntimeError("no cookies")
@@ -153,27 +156,24 @@ class TestExtractAudioUrlSync:
         with pytest.raises(RuntimeError, match="Sin audio para"):
             _extract_audio_url_sync("vid_fail")
 
+    @patch(
+        "streaming._ydl_get_url_with_cookies", side_effect=RuntimeError("no cookies")
+    )
     @patch("streaming.get_cached_url", return_value=(None, None))
     @patch(
         "streaming._ydl_get_url",
         side_effect=[RuntimeError(_BOTS), ("https://ipv4.url", {})],
     )
     @patch("streaming.cache_url")
-    def test_default_con_bots_se_reintenta_en_ipv4(
-        self, mock_cache, mock_ydl, mock_get_cached
+    def test_primero_tv_embedded_con_bots_se_reintenta_en_ipv4(
+        self, mock_cache, mock_ydl, mock_get_cached, mock_cookies
     ):
-        """El default que choca con el bot-check se repite forzado a IPv4.
-
-        La IPv6 marcada como sospechosa contesta «Sign in to confirm
-        you're not a bot» a la misma extracción que por IPv4 pasa (lo
-        constatado en Windows ante el mismo YouTube). No llega a probar
-        tv_embedded: el reintento del propio default basta.
-        """
+        """tv_embedded choca con el bot-check y se repite forzado a IPv4."""
         url, _ = _extract_audio_url_sync("vid_bots")
         assert url == "https://ipv4.url"
         assert mock_ydl.call_args_list == [
-            call("vid_bots", "", quality="standard"),
-            call("vid_bots", "", quality="standard", ipv4=True),
+            call("vid_bots", "tv_embedded", quality="standard"),
+            call("vid_bots", "tv_embedded", quality="standard", ipv4=True),
         ]
 
     @patch("streaming.get_cached_url", return_value=(None, None))
@@ -192,8 +192,8 @@ class TestExtractAudioUrlSync:
         url, _ = _extract_audio_url_sync("vid_ajeno")
         assert url == "https://tv.url"
         assert mock_ydl.call_args_list == [
-            call("vid_ajeno", "", quality="standard"),
             call("vid_ajeno", "tv_embedded", quality="standard"),
+            call("vid_ajeno", "", quality="standard"),
         ]
 
     @patch(
@@ -205,27 +205,33 @@ class TestExtractAudioUrlSync:
         side_effect=[
             RuntimeError(_BOTS),
             RuntimeError(_BOTS),
-            RuntimeError(_BOTS),
-            ("https://tv4.url", {}),
+            ("https://default.url", {}),
         ],
     )
     @patch("streaming.cache_url")
     def test_tv_embedded_con_bots_tiene_su_propio_reintento(
         self, mock_cache, mock_ydl, mock_get_cached, mock_cookies
     ):
-        """El default sigue fallando con bots y tv_embedded recupera por IPv4.
-
-        Cada client tiene SU segunda oportunidad: la IPv4 del default también
-        puede venir bloqueada y la escalera no se detiene por eso.
-        """
+        """tv_embedded agota su reintento IPv4 y la escalera sigue con default."""
         url, _ = _extract_audio_url_sync("vid_tv_bots")
-        assert url == "https://tv4.url"
+        assert url == "https://default.url"
         assert mock_ydl.call_args_list == [
-            call("vid_tv_bots", "", quality="standard"),
-            call("vid_tv_bots", "", quality="standard", ipv4=True),
             call("vid_tv_bots", "tv_embedded", quality="standard"),
             call("vid_tv_bots", "tv_embedded", quality="standard", ipv4=True),
+            call("vid_tv_bots", "", quality="standard"),
         ]
+
+    @patch("streaming.get_cached_url", return_value=("cached", {}))
+    @patch("streaming._ydl_get_url", return_value=("https://fresh.url/audio", {}))
+    @patch("streaming.cache_url")
+    def test_force_refresh_ignores_cached_url(
+        self, mock_cache, mock_ydl, mock_get_cached
+    ):
+        """force_refresh descarta la caché y extrae una URL nueva."""
+        url, _ = _extract_audio_url_sync("vid_fresh", "standard", force_refresh=True)
+        assert url == "https://fresh.url/audio"
+        mock_get_cached.assert_not_called()
+        mock_cache.assert_called_once()
 
     @patch("streaming.get_cached_url", return_value=(None, None))
     @patch("streaming._ydl_get_url", return_value=("https://stream.url/audio", {}))

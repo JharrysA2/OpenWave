@@ -42,11 +42,22 @@ def _row_get(row, key: str, default: str = "") -> str:
 
 
 @router.post("/download/{video_id}")
-@limiter.limit("5/minute")
+@limiter.limit("30/minute")
 async def start_download(video_id: str, request: Request):
     """Iniciar descarga de una canción."""
     require_valid_video_id(video_id)
     body = await request.json()
+    # Idempotencia rápida: si ya está descargada o hay una descarga en curso,
+    # no lanzar otro yt-dlp (la descarga automática y el botón manual pueden
+    # coincidir sobre la misma canción).
+    if get_mp3_path(video_id).exists():
+        return {"ok": True, "already": True, "downloaded": True}
+    if (download_progress.get(video_id) or {}).get("status") in (
+        "downloading",
+        "converting",
+        "saving",
+    ):
+        return {"ok": True, "already": True}
     # Iniciar en background thread
     thread = threading.Thread(
         target=do_download,

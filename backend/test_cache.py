@@ -8,6 +8,7 @@ from cache import (
     api_cache_set,
     cache_url,
     get_cached_url,
+    invalidate_cached_url,
     url_disk_cache,
 )
 
@@ -68,6 +69,13 @@ class TestStreamCache:
 
         url, headers = get_cached_url("mem")
         assert url == "memory_url"
+
+    def test_invalidate_cached_url_removes_memory_and_disk(self):
+        """Una URL rechazada por el upstream sale de memoria y de disco."""
+        cache_url("invivid", "https://old.url/audio", {})
+        invalidate_cached_url("invivid")
+        assert get_cached_url("invivid") == (None, None)
+        assert "invivid" not in url_disk_cache
 
 
 class TestPruning:

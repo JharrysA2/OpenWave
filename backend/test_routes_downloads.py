@@ -42,6 +42,22 @@ class TestStartDownload:
         with pytest.raises(json.decoder.JSONDecodeError):
             client.post("/download/test_video_123")
 
+    def test_start_download_already_local_is_noop(self, client):
+        """Si el MP3 ya existe, no relanza la descarga (idempotente)."""
+        from config import MUSIC_DIR
+
+        mp3 = MUSIC_DIR / "already_video_123.mp3"
+        mp3.write_bytes(b"mp3")
+        try:
+            resp = client.post("/download/already_video_123", json={})
+            assert resp.status_code == 200
+            data = resp.json()
+            assert data["ok"] is True
+            assert data["already"] is True
+            assert data["downloaded"] is True
+        finally:
+            mp3.unlink(missing_ok=True)
+
 
 class TestDownloadProgress:
     """Tests para GET /download/progress/{video_id} — progreso SSE."""

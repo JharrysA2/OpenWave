@@ -18,7 +18,7 @@ from streaming import (
     warm_low_quality,
 )
 
-from utils import require_valid_video_id
+from utils import cover_local_url, require_valid_video_id
 
 logger = get_logger(__name__)
 
@@ -77,9 +77,13 @@ async def stream_quality_low(request: Request, video_id: str):
 
 @router.get("/stream/exists/{video_id}")
 async def stream_exists(video_id: str):
-    """¿Existe ya el MP3 local? (Calidad Alta: esperar a que termine la descarga)."""
+    """¿Existe ya el MP3 local? (offline-first y calidad Alta)."""
     require_valid_video_id(video_id)
-    return {"exists": get_mp3_path(video_id).exists()}
+    exists = get_mp3_path(video_id).exists()
+    return {
+        "exists": exists,
+        "coverLocal": cover_local_url(video_id) if exists else "",
+    }
 
 
 @router.get("/stream/play/{video_id}")

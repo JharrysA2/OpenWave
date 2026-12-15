@@ -10,7 +10,7 @@
  * - Normalización automática de thumbnails HD en todos los resultados
  */
 
-import { withHDThumbnails } from "./thumbnails";
+import { withHDThumbnails, withLocalCover } from "./thumbnails";
 import { markOffline, markOnline } from "./backendHealth";
 import { codeForHttp, formatErrorCode } from "./errorCodes";
 
@@ -105,9 +105,12 @@ function invalidatePrefix(prefix) {
 function normalizeThumbsHD(data) {
   if (!data || typeof data !== "object") return data;
 
-  // Array de canciones/artistas
+  // Array de canciones/artistas: portada local primero si ya está descargada
+  // (funciona sin internet en cualquier lista que pase por api.get).
   if (Array.isArray(data)) {
-    return data.map(withHDThumbnails);
+    return data.map((item) =>
+      item && typeof item === "object" ? withLocalCover(withHDThumbnails(item)) : item,
+    );
   }
 
   // Campos comunes que contienen listas de canciones
@@ -118,7 +121,7 @@ function normalizeThumbsHD(data) {
   if (data.artists) data.artists = normalizeThumbsHD(data.artists);
 
   // El objeto mismo puede ser una canción (para cache de /song/album, /song/details)
-  if (data.videoId) return withHDThumbnails(data);
+  if (data.videoId) return withLocalCover(withHDThumbnails(data));
 
   return data;
 }
@@ -342,18 +345,20 @@ export const api = {
       .then((d) => {
         const songs = d || [];
         // Normalize: backend may return video_id (snake_case) or videoId (camelCase)
-        return songs.map((s) => ({
-          videoId: s.videoId || s.video_id || "",
-          title: s.title || "",
-          artist: s.artist || "",
-          thumbnail: s.thumbnail || "",
-          thumbnails: Array.isArray(s.thumbnails) ? s.thumbnails : [],
-          duration: s.duration || 0,
-          // Marcas locales del backend: reproducción desde el MP3 de disco
-          // y portada local (covers/) — funcionan sin internet.
-          downloaded: !!s.downloaded,
-          coverLocal: s.coverLocal || "",
-        }));
+        return songs.map((s) =>
+          withLocalCover({
+            videoId: s.videoId || s.video_id || "",
+            title: s.title || "",
+            artist: s.artist || "",
+            thumbnail: s.thumbnail || "",
+            thumbnails: Array.isArray(s.thumbnails) ? s.thumbnails : [],
+            duration: s.duration || 0,
+            // Marcas locales del backend: reproducción desde el MP3 de disco
+            // y portada local (covers/) — funcionan sin internet.
+            downloaded: !!s.downloaded,
+            coverLocal: s.coverLocal || "",
+          }),
+        );
       })
       .catch((err) => {
         // Se PROPAGA (no se traga): así PlaylistView distingue «error de
@@ -443,7 +448,9 @@ export const api = {
 
   fetchDownloads: (toast) =>
     api
-      .get("/downloads")
+      // _skipCache: el backend lee la BD y el disco (barato); así una descarga
+      // manual o automática aparece al momento en vez de esperar 5 minutos.
+      .get("/downloads", { _skipCache: true })
       .then((d) => d || [])
       .catch((err) => {
         // Ver comentario de fetchPlaylists: sin toast se propaga el error.

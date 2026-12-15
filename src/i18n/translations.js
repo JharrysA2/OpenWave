@@ -74,6 +74,9 @@ export const TRANSLATIONS = {
     sleepPausesIn: "Pauses in",
     downloadQuality: "Download quality",
     downloadQualityDesc: "Audio bitrate used for downloaded files",
+    autoDownload: "Automatic download",
+    autoDownloadDesc:
+      "Downloads songs in the background while playing so they are instant and work offline",
     audioQuality: "Audio quality",
     playbackQuality: "Playback quality",
     playbackQualityDesc:
@@ -279,6 +282,9 @@ export const TRANSLATIONS = {
     sleepPausesIn: "Se pausará en",
     downloadQuality: "Calidad de descarga",
     downloadQualityDesc: "Bitrate de audio de los archivos descargados",
+    autoDownload: "Descarga automática",
+    autoDownloadDesc:
+      "Descarga en segundo plano las canciones que reproduces para que suenen al instante y sin conexión",
     audioQuality: "Calidad de audio",
     playbackQuality: "Calidad de reproducción",
     playbackQualityDesc:

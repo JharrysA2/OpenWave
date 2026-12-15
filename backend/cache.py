@@ -112,6 +112,17 @@ def get_cached_url(video_id: str):
     return None, None
 
 
+def invalidate_cached_url(video_id: str) -> None:
+    """Descartar una URL caducada o rechazada (403/404) de memoria y disco.
+
+    La siguiente extracción vuelve a pedir una URL fresca a yt-dlp; el disco
+    se reescribe en segundo plano con el volcado normal.
+    """
+    stream_cache.pop(video_id, None)
+    url_disk_cache.pop(video_id, None)
+    _schedule_save()
+
+
 def api_cache_get(key: str, ttl: int = API_CACHE_TTL):
     """Obtener valor de caché de API."""
     e = api_cache.get(key)

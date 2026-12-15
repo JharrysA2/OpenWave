@@ -189,7 +189,7 @@ class TestStreamExists:
         )
         resp = client.get("/stream/exists/abc123")
         assert resp.status_code == 200
-        assert resp.json() == {"exists": False}
+        assert resp.json() == {"exists": False, "coverLocal": ""}
 
     def test_exists_true(self, client, mocker, tmp_path):
         mp3 = tmp_path / "abc123.mp3"
@@ -197,7 +197,7 @@ class TestStreamExists:
         mocker.patch("routes.streaming.get_mp3_path", return_value=mp3)
         resp = client.get("/stream/exists/abc123")
         assert resp.status_code == 200
-        assert resp.json() == {"exists": True}
+        assert resp.json() == {"exists": True, "coverLocal": ""}
 
     def test_exists_rejects_invalid_id(self, client):
         resp = client.get("/stream/exists/..\\..\\evil")

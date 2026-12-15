@@ -18,6 +18,7 @@ from cache import (
     get_cached_url,
     in_flight,
     in_flight_lock,
+    invalidate_cached_url,
 )
 from config import STREAM_CACHE_DIR, STREAM_CACHE_MAX_BYTES, YT_DLP_CACHE_DIR
 from lazy_imports import LazyModule
@@ -182,7 +183,7 @@ def _build_low_quality(video_id: str) -> None:
         "-f",
         "18/bestaudio",
         "--extractor-args",
-        "youtube:player_client=android",
+        "youtube:player_client=tv_embedded",
         # Caché de yt-dlp dentro del directorio de datos de la app (si
         # no, cae en %USERPROFILE%\.cache\yt-dlp).
         "--cache-dir",
@@ -472,13 +473,15 @@ def _ydl_get_url_with_cookies(video_id: str) -> tuple:
     raise last_error or RuntimeError("Sin URL (cookies)")
 
 
-def _extract_audio_url_sync(video_id: str, quality: str = "standard") -> tuple:
+def _extract_audio_url_sync(
+    video_id: str, quality: str = "standard", force_refresh: bool = False
+) -> tuple:
     """Extraer URL de audio con caché y fallback progresivo.
 
     Estrategia (de más anónimo a menos):
-    1. Caché en memoria/disco
-    2. Default (client "android", itag 18, sin cookies ni JS runtime)
-    3. tv_embedded (rápido, funciona con advertencia)
+    1. Caché en memoria/disco (salvo ``force_refresh``)
+    2. tv_embedded (rápido y fiable con el yt-dlp actual)
+    3. Default (client "android", itag 18, sin cookies ni JS runtime)
     4. Cookies del navegador (Chrome, Firefox, Edge, Brave) — solo si el usuario
        tiene una sesión activa de YouTube en su navegador
 
@@ -488,10 +491,11 @@ def _extract_audio_url_sync(video_id: str, quality: str = "standard") -> tuple:
     quality = sanitize_quality(quality)
     key = _stream_key(video_id, quality)
 
-    # Intentar caché
-    cached_url, cached_headers = get_cached_url(key)
-    if cached_url:
-        return cached_url, cached_headers
+    # Intentar caché (salvo refresco forzado por un 403 del upstream)
+    if not force_refresh:
+        cached_url, cached_headers = get_cached_url(key)
+        if cached_url:
+            return cached_url, cached_headers
 
     # Coordinación entre threads para evitar duplicados
     with in_flight_lock:
@@ -515,7 +519,17 @@ def _extract_audio_url_sync(video_id: str, quality: str = "standard") -> tuple:
     try:
         errors = []
 
-        # 1. Default — client "android" (itag 18)
+        # 1. tv_embedded (rápido y fiable con el yt-dlp actual)
+        try:
+            url, headers = _intento_url(video_id, "tv_embedded", quality)
+            cache_url(key, url, headers)
+            box[0], box[1] = url, headers
+            return url, headers
+        except Exception as e:
+            logger.warning("tv_embedded falló para %s: %s", video_id, e)
+            errors.append(f"tv_embedded: {e}")
+
+        # 2. Default — client "android" (itag 18), fallback
         #    Funciona anónimamente, no requiere cookies ni JS runtime, y sus
         #    URLs aceptan rangos completos (los demás clients dan 403).
         try:
@@ -526,16 +540,6 @@ def _extract_audio_url_sync(video_id: str, quality: str = "standard") -> tuple:
         except Exception as e:
             logger.warning("default falló para %s: %s", video_id, e)
             errors.append(f"default: {e}")
-
-        # 2. tv_embedded (rápido, fallback)
-        try:
-            url, headers = _intento_url(video_id, "tv_embedded", quality)
-            cache_url(key, url, headers)
-            box[0], box[1] = url, headers
-            return url, headers
-        except Exception as e:
-            logger.warning("tv_embedded falló para %s: %s", video_id, e)
-            errors.append(f"tv_embedded: {e}")
 
         # 3. Cookies del navegador (último recurso)
         try:
@@ -557,11 +561,17 @@ def _extract_audio_url_sync(video_id: str, quality: str = "standard") -> tuple:
         ev.set()
 
 
-async def get_audio_url(video_id: str, quality: str = "standard") -> tuple:
+async def get_audio_url(
+    video_id: str, quality: str = "standard", force_refresh: bool = False
+) -> tuple:
     """Obtener URL de audio (async wrapper)."""
     loop = asyncio.get_running_loop()
     return await loop.run_in_executor(
-        None, _extract_audio_url_sync, video_id, sanitize_quality(quality)
+        None,
+        _extract_audio_url_sync,
+        video_id,
+        sanitize_quality(quality),
+        force_refresh,
     )
 
 
@@ -589,24 +599,48 @@ async def upstream_range_stream(
     """
     from curl_cffi import requests as curl_requests
 
-    url, base_headers = await get_audio_url(video_id, quality)
-    req_headers = dict(base_headers or {})
-    if range_header:
-        req_headers["Range"] = range_header
-
-    session = curl_requests.AsyncSession(impersonate="chrome")
-    try:
-        resp = await session.get(
-            url, headers=req_headers, stream=True, timeout=(15, 30)
+    async def _abrir(force_refresh: bool):
+        url, base_headers = await get_audio_url(
+            video_id, quality, force_refresh=force_refresh
         )
-    except BaseException:
-        await session.close()
-        raise
+        req_headers = dict(base_headers or {})
+        if range_header:
+            req_headers["Range"] = range_header
+        session = curl_requests.AsyncSession(impersonate="chrome")
+        try:
+            resp = await session.get(
+                url, headers=req_headers, stream=True, timeout=(15, 30)
+            )
+        except BaseException:
+            await session.close()
+            raise
+        return session, resp
 
-    if resp.status_code >= 400:
+    # Si el upstream rechaza la URL (típicamente 403 de una URL cacheada que
+    # ya expiró o un rango no permitido), se descarta la caché y se reintenta
+    # UNA vez con una URL fresca antes de caer al fallback por subproceso.
+    try:
+        session, resp = await _abrir(force_refresh=False)
+    except Exception:
+        invalidate_cached_url(_stream_key(video_id, quality))
+        session, resp = await _abrir(force_refresh=True)
+    if resp.status_code in (401, 403, 404, 410):
+        status = resp.status_code
         await resp.aclose()
         await session.close()
-        raise RuntimeError(f"upstream HTTP {resp.status_code}")
+        invalidate_cached_url(_stream_key(video_id, quality))
+        logger.info(
+            "proxy audio %s: upstream %s con URL cacheada; refrescando URL",
+            video_id,
+            status,
+        )
+        session, resp = await _abrir(force_refresh=True)
+
+    if resp.status_code >= 400:
+        status_code = resp.status_code
+        await resp.aclose()
+        await session.close()
+        raise RuntimeError(f"upstream HTTP {status_code}")
 
     upstream = {k.lower(): v for k, v in dict(resp.headers).items()}
     out: dict = {}
@@ -687,7 +721,7 @@ async def stream_audio_generator(video_id: str, quality: str = "standard"):
             "-f",
             fmt,
             "--extractor-args",
-            "youtube:player_client=android",
+            "youtube:player_client=tv_embedded",
             "-o",
             "-",
             "--quiet",

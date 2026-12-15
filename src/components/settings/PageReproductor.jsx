@@ -122,12 +122,24 @@ export function PageReproductor({
           icon={Ic.download(16)}
           label={t.downloadQuality}
           desc={t.downloadQualityDesc}
-          border={false}
           right={
             <SegBtn
               options={QUALITY_OPTS}
               settingKey="downloadQuality"
               current={settings.downloadQuality || "192"}
+            />
+          }
+        />
+        <SettingRow
+          icon={Ic.download(16)}
+          label={t.autoDownload}
+          desc={t.autoDownloadDesc}
+          border={false}
+          right={
+            <SettingsToggle
+              value={settings.autoDownload !== false}
+              onChange={(v) => updateSetting("autoDownload", v)}
+              accent={accent}
             />
           }
         />

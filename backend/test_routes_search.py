@@ -513,6 +513,29 @@ class TestHomeQuickPicks:
             with get_db() as conn:
                 conn.execute("DELETE FROM history")
 
+    def test_quick_picks_marks_local_downloaded_and_cover(self, client):
+        """quick-picks marca downloaded/coverLocal si el MP3+portada existen."""
+        import config as cfg
+
+        with get_db() as conn:
+            conn.execute(
+                "INSERT INTO history (video_id, title, artist, thumbnail, duration, play_count, last_played_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                ("qp_local_vid", "Local Song", "Artist", "t.jpg", 200, 5, "2030-01-01"),
+            )
+        (cfg.MUSIC_DIR / "qp_local_vid.mp3").write_bytes(b"mp3")
+        (cfg.COVERS_DIR / "qp_local_vid.jpg").write_bytes(b"jpg")
+        try:
+            resp = client.get("/home/quick-picks")
+            item = next(
+                s for s in resp.json()["results"] if s["videoId"] == "qp_local_vid"
+            )
+            assert item["downloaded"] is True
+            assert item["coverLocal"] == "/music/covers/qp_local_vid.jpg"
+        finally:
+            (cfg.MUSIC_DIR / "qp_local_vid.mp3").unlink(missing_ok=True)
+            (cfg.COVERS_DIR / "qp_local_vid.jpg").unlink(missing_ok=True)
+
     def test_quick_picks_dedup_similar_titles(self, client):
         """Títulos similares (con feat.) deben deduplicarse."""
         with get_db() as conn:

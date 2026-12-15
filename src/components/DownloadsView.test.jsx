@@ -409,6 +409,20 @@ describe("DownloadsView — buscador local", () => {
     expect(screen.getByText("Yellow")).toBeInTheDocument();
   });
 
+  it("mantiene coverLocal al reproducir para usar la portada local offline", () => {
+    const playSong = vi.fn();
+    renderDownloads({
+      downloads: [song("1", { coverLocal: "/music/covers/1.jpg" })],
+      playSong,
+    });
+    fireEvent.click(screen.getByText("Downloaded Song 1"));
+    expect(playSong.mock.calls[0][0]).toMatchObject({
+      videoId: "1",
+      downloaded: true,
+      coverLocal: "/music/covers/1.jpg",
+    });
+  });
+
   it("la barra no aparece si no hay descargas (estado vacío)", () => {
     renderDownloads();
     expect(screen.queryByPlaceholderText("Buscar en Descargas")).not.toBeInTheDocument();

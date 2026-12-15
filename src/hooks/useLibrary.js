@@ -204,6 +204,17 @@ export function useLibrary() {
    */
   const refreshLibrary = useCallback(() => loadLibrary(true), [loadLibrary]);
 
+  /** Refresco ligero solo de descargas (p. ej. tras una descarga automática). */
+  const refreshDownloads = useCallback(async () => {
+    try {
+      const fresh = await api.fetchDownloads();
+      setDownloads(fresh);
+      return fresh;
+    } catch {
+      return null;
+    }
+  }, []);
+
   const mostPlayed = useMemo(() => {
     if (!history || history.length === 0) return [];
     return [...history].sort((a, b) => (b.playCount || 0) - (a.playCount || 0)).slice(0, 20);
@@ -223,6 +234,7 @@ export function useLibrary() {
     removeLike,
     mostPlayed,
     refreshPlaylists,
+    refreshDownloads,
     /** "loading" | "ready" | "error" — estado de la carga inicial/refresco */
     status,
     /** { message, code } con el código reportable, o null */

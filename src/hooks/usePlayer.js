@@ -92,6 +92,8 @@ export function usePlayer(
   initialQuality = "standard",
   initialDownloadQuality = "192",
   queueRecommendations = false,
+  autoDownload = false,
+  onAutoDownloaded = null,
 ) {
   const [currentSong, setCurrentSong] = useState(null);
   const [queue, setQueue] = useState(() => loadPersistedQueue().queue);
@@ -205,10 +207,27 @@ export function usePlayer(
     }
   }, []);
 
-  // Descargas pedidas esta sesión (dedupe: /download tiene rate limit 5/min)
+  // Descargas pedidas esta sesión (dedupe: /download tiene rate limit)
   const downloadAskedRef = useRef(new Set());
+  // Descarga automática: refs para que el efecto/descarga usen siempre el
+  // ajuste y callback frescos sin recrear playSong ni los callbacks.
+  const autoDownloadRef = useRef(autoDownload);
+  autoDownloadRef.current = autoDownload;
+  const onAutoDownloadedRef = useRef(onAutoDownloaded);
+  onAutoDownloadedRef.current = onAutoDownloaded;
+  const autoDownloadInFlightRef = useRef(new Set());
+  const autoDownloadNextRef = useRef(null);
+  const autoDownloadRunnerRef = useRef(null);
+  const recoveryInFlightRef = useRef(false);
+  const lastProgressTickRef = useRef({ t: -1, at: 0 });
+  const unmountedRef = useRef(false);
 
   const requestDownload = useCallback(async (song) => {
+    if (!song?.videoId) return false;
+    if (downloadAskedRef.current.has(song.videoId)) return true;
+    // Reservar antes del POST para que dos disparos simultáneos (botón,
+    // calidad Alta y descarga automática) no dupliquen la petición.
+    downloadAskedRef.current.add(song.videoId);
     try {
       await api.post(`/download/${song.videoId}`, {
         title: song.title,
@@ -223,11 +242,11 @@ export function usePlayer(
         quality: dlQualityRef.current || "192",
         year: song.year || "",
       });
-      downloadAskedRef.current.add(song.videoId);
       return true;
     } catch {
-      // 429 (rate limit) u otro error: quizá ya se está descargando; el
-      // polling de ensureDownloaded lo detectará igualmente.
+      // 429 (rate limit) u otro error: se libera para reintentar al volver a
+      // reproducir; el polling de ensureDownloaded detectará si ya bajaba.
+      downloadAskedRef.current.delete(song.videoId);
       return false;
     }
   }, []);
@@ -298,6 +317,129 @@ export function usePlayer(
     return normalized;
   }, []);
 
+  // Marcar una canción como descargada en el estado vivo (canción actual y
+  // cola) al terminar una descarga automática: portada local y reproducción
+  // desde el MP3 sin esperar a recargar la biblioteca.
+  const markSongDownloaded = useCallback(
+    (videoId) => {
+      if (!videoId) return;
+      const coverLocal = `/music/covers/${videoId}.jpg`;
+      const patch = (s) => {
+        if (!s || s.videoId !== videoId) return s;
+        if (s.downloaded && s.coverLocal) return s;
+        return normalizeThumbnails({
+          ...s,
+          downloaded: true,
+          coverLocal: s.coverLocal || coverLocal,
+        });
+      };
+      setCurrentSong((prev) => {
+        const next = patch(prev);
+        if (next !== prev && currentlyPlayingSongRef.current?.videoId === videoId) {
+          currentlyPlayingSongRef.current = next;
+        }
+        return next;
+      });
+      setQueue((q) => {
+        let changed = false;
+        const next = q.map((s) => {
+          const p = patch(s);
+          if (p !== s) changed = true;
+          return p;
+        });
+        return changed ? next : q;
+      });
+    },
+    [normalizeThumbnails],
+  );
+
+  // Descarga automática en segundo plano (Ajustes → Descarga automática):
+  // la canción que se está reproduciendo se baja a MP3 local sin bloquear el
+  // audio; las próximas veces sonará al instante y sin internet.
+  const autoDownloadSong = useCallback(
+    (song) => {
+      if (!song?.videoId || !autoDownloadRef.current) return;
+      const id = song.videoId;
+      if (song.downloaded) return;
+      if (downloadAskedRef.current.has(id) || autoDownloadInFlightRef.current.has(id)) return;
+      // Una descarga automática a la vez: si el usuario va saltando de
+      // canción, solo se queda pendiente la última que suene (evita lanzar
+      // varias descargas/ffmpeg a la vez y competir con la reproducción).
+      if (autoDownloadInFlightRef.current.size > 0) {
+        autoDownloadNextRef.current = song;
+        return;
+      }
+      autoDownloadInFlightRef.current.add(id);
+
+      const run = async () => {
+        let ok = false;
+        try {
+          if (await localExists(id)) {
+            ok = true;
+            if (!unmountedRef.current) {
+              markSongDownloaded(id);
+              onAutoDownloadedRef.current?.(song);
+            }
+            return;
+          }
+          if (!autoDownloadRef.current) return;
+          if (!(await requestDownload(song))) return;
+          const started = Date.now();
+          while (
+            !unmountedRef.current &&
+            autoDownloadInFlightRef.current.has(id) &&
+            Date.now() - started <= 120_000
+          ) {
+            await new Promise((r) => setTimeout(r, 1200));
+            if (unmountedRef.current || !autoDownloadInFlightRef.current.has(id)) return;
+            if (await localExists(id)) {
+              ok = true;
+              markSongDownloaded(id);
+              onAutoDownloadedRef.current?.(song);
+              return;
+            }
+          }
+        } finally {
+          // Si no llegó a existir (timeout/error), permitir reintentar en la
+          // próxima reproducción; si existe, la marca local evita bucles.
+          if (!ok) downloadAskedRef.current.delete(id);
+          autoDownloadInFlightRef.current.delete(id);
+          const next = autoDownloadNextRef.current;
+          autoDownloadNextRef.current = null;
+          if (next && next.videoId !== id && !unmountedRef.current) {
+            setTimeout(() => {
+              if (autoDownloadRef.current && !unmountedRef.current) {
+                autoDownloadRunnerRef.current?.(next);
+              }
+            }, 0);
+          }
+        }
+      };
+      void run().catch(() => {});
+    },
+    [localExists, markSongDownloaded, requestDownload],
+  );
+  autoDownloadRunnerRef.current = autoDownloadSong;
+
+  // Efecto: al reproducir una canción sin descargar, espera 1,5 s (si el
+  // usuario salta antes, se cancela) y lanza la descarga en segundo plano.
+  useEffect(() => {
+    if (
+      !autoDownload ||
+      !isPlaying ||
+      streamLoading ||
+      !currentSong?.videoId ||
+      currentSong.downloaded
+    ) {
+      return undefined;
+    }
+    if (sleeping) return undefined;
+    const id = setTimeout(() => {
+      if (!unmountedRef.current) autoDownloadSong(currentSong);
+    }, 1500);
+    return () => clearTimeout(id);
+  }, [autoDownload, isPlaying, streamLoading, currentSong, sleeping, autoDownloadSong]);
+
   // performCrossfade: Spotify-style simultaneous fade
   //    Monitorea el progreso y cuando currentTime >= duration - crossfadeDuration,
   //    fade-out del audio actual (audioRef) mientras fade-in del siguiente (nextAudioRef).
@@ -340,17 +482,28 @@ export function usePlayer(
         });
       }
 
+      // Local-first: si el MP3 ya está en disco (aunque el flag de la cola
+      // esté obsoleto), suena desde local al instante y sin internet.
+      let nextSongLocal = nextSong;
+      if (!nextSongLocal.downloaded) {
+        const localOk = await localExists(nextSongLocal.videoId);
+        if (cfId !== crossfadeIdRef.current) return;
+        if (localOk) {
+          nextSongLocal = {
+            ...nextSongLocal,
+            downloaded: true,
+            coverLocal: nextSongLocal.coverLocal || `/music/covers/${nextSongLocal.videoId}.jpg`,
+          };
+        }
+      }
+
       // Obtener stream URL
       let streamUrl = null;
-      if (nextSong.downloaded) {
+      if (nextSongLocal.downloaded) {
         // Descargada: usar el MP3 local del backend (funciona offline)
-        streamUrl = `${api.base}/stream/${nextSong.videoId}`;
-      } else if (qualityRef.current === "high" && (await localExists(nextSong.videoId))) {
-        // Calidad Alta: la descarga que adelantó el pre-cache ya terminó →
-        // reproducir el MP3 local (calidad de descarga) en vez del stream.
-        streamUrl = `${api.base}/stream/${nextSong.videoId}`;
+        streamUrl = `${api.base}/stream/${nextSongLocal.videoId}`;
       } else {
-        const cacheKey = `${nextSong.videoId}|${qualityRef.current}`;
+        const cacheKey = `${nextSongLocal.videoId}|${qualityRef.current}`;
         const cached = streamCacheRef.current[cacheKey];
         if (cached?.url) {
           streamUrl = cached.url;
@@ -358,7 +511,7 @@ export function usePlayer(
         } else {
           try {
             const d = await api.get(
-              `/stream-url/${nextSong.videoId}?quality=${qualityRef.current}`,
+              `/stream-url/${nextSongLocal.videoId}?quality=${qualityRef.current}`,
             );
             streamUrl = d?.url;
           } catch {}
@@ -398,8 +551,8 @@ export function usePlayer(
         return;
       }
 
-      // Normalizar nextSong para tener thumbnails HD
-      const normalizedNext = normalizeThumbnails(nextSong);
+      // Normalizar nextSong para tener thumbnails HD y portada local
+      const normalizedNext = normalizeThumbnails(nextSongLocal);
 
       // Configurar nextAudio
       nextAudio.src = streamUrl;
@@ -812,17 +965,33 @@ export function usePlayer(
         appendRecommendations(song, { force: true, max: 15 });
       }
 
-      // CALIDAD ALTA: reproducir a la calidad de descarga
-      // Si aún no está el MP3 local, se pide la descarga (con la calidad de
-      // descarga) y se espera a que esté listo; si falla o expira, se cae
-      // al stream normal para no dejar la reproducción muda.
+      // Local-first: cualquier canción ya descargada suena al instante desde
+      // su MP3 (aunque el flag de cola/historial esté obsoleto) y sin internet.
+      // Si además la calidad es Alta y aún no está, se espera su descarga.
       let preferLocal = !!song.downloaded;
+      const marcarLocal = () => {
+        const localSong = normalizeThumbnails({
+          ...normalizedSong,
+          downloaded: true,
+          coverLocal: normalizedSong.coverLocal || `/music/covers/${song.videoId}.jpg`,
+        });
+        setCurrentSong(localSong);
+        if (currentlyPlayingSongRef.current?.videoId === song.videoId) {
+          currentlyPlayingSongRef.current = localSong;
+        }
+      };
+      if (!preferLocal) {
+        preferLocal = await localExists(song.videoId);
+        if (!vigente() || fetchSongIdRef.current !== song.videoId) return;
+        if (preferLocal) marcarLocal();
+      }
       if (qualityRef.current === "high" && !preferLocal) {
         preferLocal = await ensureDownloaded(song, vigente);
         // Si mientras esperábamos entró otra canción, este playSong quedó
         // cancelado: los flags (crossfade/streamLoading) ya los gestiona el
         // playSong nuevo, así que salimos sin tocar nada.
         if (!vigente() || fetchSongIdRef.current !== song.videoId) return;
+        if (preferLocal) marcarLocal();
       }
 
       // REPRODUCCIÓN DE AUDIO
@@ -936,6 +1105,7 @@ export function usePlayer(
       normalizeThumbnails,
       isPlaying,
       currentSong,
+      localExists,
       ensureDownloaded,
       appendRecommendations,
       maybeTopUpRecommendations,
@@ -983,6 +1153,78 @@ export function usePlayer(
       setIsPlaying(true);
     }
   }, [isPlaying, currentSong, playSong]);
+
+  // Recuperación automática si el audio en curso se corta a mitad (error de
+  // red/URL caducada o upstream que devuelve 403): en vez de quedarse en
+  // seco, vuelve a cargar la canción en la posiciones actual desde el MP3
+  // local (si existe) o a través del proxy del backend (que refresca la URL).
+  const recoverPlayback = useCallback(async () => {
+    const song = currentlyPlayingSongRef.current;
+    const audio = audioRef.current;
+    if (!song?.videoId || !audio || loadingRef.current || recoveryInFlightRef.current) {
+      return false;
+    }
+    recoveryInFlightRef.current = true;
+    const req = ++playReqRef.current;
+    const pos = Number.isFinite(audio.currentTime) ? audio.currentTime : progressRef.current || 0;
+    loadingRef.current = true;
+    try {
+      const hayLocal = await localExists(song.videoId);
+      if (req !== playReqRef.current || audioRef.current !== audio) return false;
+      const src = hayLocal
+        ? `${api.base}/stream/${song.videoId}`
+        : `${api.base}/stream/play/${song.videoId}?quality=${qualityRef.current}`;
+      audio.src = src;
+      if (pos > 0) {
+        try {
+          audio.currentTime = pos;
+        } catch {}
+      }
+      audio.volume = volumeRef.current;
+      await audio.play();
+      if (req !== playReqRef.current || audioRef.current !== audio) return false;
+      loadedSongIdRef.current = song.videoId;
+      setIsPlaying(true);
+      return true;
+    } catch {
+      if (req === playReqRef.current) setIsPlaying(false);
+      return false;
+    } finally {
+      if (req === playReqRef.current) {
+        loadingRef.current = false;
+        setStreamLoading(false);
+      }
+      recoveryInFlightRef.current = false;
+    }
+  }, [localExists]);
+
+  // Vigilante de atasco: si el elemento sigue "sonando" pero currentTime no
+  // avanza y no hay datos listos (red que dejó de servir a mitad), reintenta
+  // la carga en la misma posición en vez de dejar la canción muda en seco.
+  useEffect(() => {
+    if (!isPlaying || !currentSong?.videoId) return undefined;
+    const id = setInterval(() => {
+      const audio = audioRef.current;
+      if (!audio || audio.paused || audio.ended || loadingRef.current) return;
+      const t = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+      const now = Date.now();
+      const last = lastProgressTickRef.current;
+      if (last.t !== t) {
+        last.t = t;
+        last.at = now;
+        return;
+      }
+      const sinDatos = audio.readyState < 3 || audio.networkState === 2;
+      if (sinDatos && now - last.at >= 5000 && !recoveryInFlightRef.current) {
+        last.at = now;
+        void recoverPlayback();
+      }
+    }, 1500);
+    return () => {
+      clearInterval(id);
+      lastProgressTickRef.current = { t: -1, at: 0 };
+    };
+  }, [isPlaying, currentSong?.videoId, recoverPlayback]);
 
   // sendFeedback: enviar señal al backend para entrenar recomendaciones
   // Debe estar ANTES de performCrossfade que lo referencia.
@@ -1332,6 +1574,9 @@ export function usePlayer(
   // Al desmontar no queda ningún timer/listener colgado.
   useEffect(
     () => () => {
+      unmountedRef.current = true;
+      autoDownloadInFlightRef.current.clear();
+      autoDownloadNextRef.current = null;
       clearTimeout(volumePersistRef.current.timer);
       if (proxyRetryTimerRef.current) clearTimeout(proxyRetryTimerRef.current);
       seekCleanupRef.current?.();
@@ -1481,9 +1726,10 @@ export function usePlayer(
     });
   }, []);
 
-  // Pre-cache inteligente: solo 1 canción + debounce
+  // Pre-cache inteligente: solo 1 canción + debounce corto
   //    Solo precargamos 1 canción en lugar de 3 para reducir llamadas API
-  //    y asignaciones de memoria. Debounce de 500ms + requestIdleCallback.
+  //    y asignaciones de memoria. Debounce de 200 ms + idle (300 ms máx.)
+  //    para que al pulsar «siguiente» la URL ya esté caliente.
   const preCacheTimeoutRef = useRef(null);
 
   useEffect(() => {
@@ -1577,11 +1823,11 @@ export function usePlayer(
       };
 
       if (typeof requestIdleCallback === "function") {
-        idleId = requestIdleCallback(doPreCache, { timeout: 1000 });
+        idleId = requestIdleCallback(doPreCache, { timeout: 300 });
       } else {
         doPreCache();
       }
-    }, 500);
+    }, 200);
 
     return () => {
       cancelled = true;
@@ -1662,6 +1908,7 @@ export function usePlayer(
     sendFeedback,
     playSong,
     togglePlay,
+    recoverPlayback,
     handleNext,
     handleSongEnded,
     handlePrev,

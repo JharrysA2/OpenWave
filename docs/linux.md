@@ -531,16 +531,15 @@ compositor) y el hover tampoco pinta. No hay crash ni error en los logs.
    aplicar `app-hidden`/`app-sleep` si la ventana Tauri sigue visible, pero
    WebKit puede seguir con la página oculta y no producir frames.
 
-**Fix (2026-12-14)**: se revierte la instantánea móvil pre-difuminada del
-player bar (se probó en 1.3.2-28 y la textura podía desincronizarse o
-recargarse durante el scroll): el player bar vuelve a su cristal normal con
-`backdrop-filter: blur(10px)` en una capa de fondo separada de los controles.
+**Fix (2026-12-15)**: se vuelven a apagar las dos mitades de la composición
+por daños de WebKit (`UseDamagingInformationForCompositing` y
+`PropagateDamagingInformation`) al crear la ventana: la instantánea móvil ya
+se había retirado y, con la composición por regiones activa, el scroll de las
+tarjetas volvía a quedarse con frames viejos. El player bar conserva su
+cristal normal (`backdrop-filter: blur(10px)` en capa de fondo separada).
 
 Lo que se mantiene para que el pintado sea estable sin renunciar al consumo:
 
-- La composición por daños de WebKit queda en sus valores normales: no se
-  apaga globalmente `UseDamagingInformationForCompositing` ni
-  `PropagateDamagingInformation`.
 - Se retira la transición global de `--neon` en `:root`: animar una custom
   property heredada recalculaba el estilo de todo el árbol y repintaba todos
   los controles que usan el acento en cada cambio de canción.

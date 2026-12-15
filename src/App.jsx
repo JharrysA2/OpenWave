@@ -18,6 +18,7 @@ import { useEscBack } from "./hooks/useEscape";
 import { useSavedEntities } from "./hooks/useSavedEntities";
 import { useEntityOptions } from "./hooks/useEntityOptions";
 import { useMediaSession } from "./hooks/useMediaSession";
+import { withLocalCover } from "./utils/thumbnails";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { PlayerBar } from "./components/PlayerBar";
 import { NowPlayingPanel } from "./components/NowPlayingPanel";
@@ -85,6 +86,7 @@ function AppInner() {
     removeLike,
     mostPlayed,
     refreshPlaylists,
+    refreshDownloads,
     status: libraryStatus,
     error: libraryError,
     refreshLibrary,
@@ -96,6 +98,11 @@ function AppInner() {
     () => new Set((downloads || []).map((d) => d.videoId || d.video_id)),
     [downloads],
   );
+  // Descarga automática: refresca la lista de descargas al completarse una
+  // canción para que Descargas/PlaylistView/cola reflejen el MP3 local.
+  const handleAutoDownloaded = useCallback(() => {
+    refreshDownloads();
+  }, [refreshDownloads]);
   const player = usePlayer(
     toast,
     results,
@@ -103,6 +110,8 @@ function AppInner() {
     settings.playbackQuality || "standard",
     settings.downloadQuality || "192",
     settings.queueRecommendations ?? false,
+    settings.autoDownload !== false,
+    handleAutoDownloaded,
   );
   const {
     currentSong,
@@ -135,6 +144,7 @@ function AppInner() {
     sendFeedback,
     playSong,
     togglePlay,
+    recoverPlayback,
     handleNext,
     handleSongEnded,
     handlePrev,
@@ -297,19 +307,28 @@ function AppInner() {
       // Suprimir errores durante ventana de reintento proxy
       // (la URL directa de YouTube falla, pero el proxy del backend funciona)
       if (proxyRetryRef?.current) return;
-      // No mostrar si el audio se está reproduciendo correctamente
-      try {
-        if (!e.target.paused && e.target.currentTime > 0) return;
-      } catch {}
-      // Errores de reproducción visibles (petición): mensaje flotante con
-      // EL MISMO material liquid glass del player bar (letras blancas y sin
-      // borde para TODOS los tipos). useToast deduplica si el mismo fallo
-      // llega también de playSong.
+      // Errores de reproducción visibles (petición): primero se intenta
+      // recuperar la canción en la misma posición (MP3 local o proxy que
+      // refresca la URL); solo si falla se muestra el aviso flotante.
       console.warn(`[audio] playback error (code=${code})`);
+      if (typeof recoverPlayback === "function") {
+        Promise.resolve(recoverPlayback())
+          .then((ok) => {
+            if (!ok) {
+              setIsPlaying(false);
+              toast("No se pudo reproducir la canción", "error");
+            }
+          })
+          .catch(() => {
+            setIsPlaying(false);
+            toast("No se pudo reproducir la canción", "error");
+          });
+        return;
+      }
       setIsPlaying(false);
       toast("No se pudo reproducir la canción", "error");
     },
-    [audioRef, loadingRef, proxyRetryRef, setIsPlaying, toast],
+    [audioRef, loadingRef, proxyRetryRef, recoverPlayback, setIsPlaying, toast],
   );
 
   // Wrapper de toggleLike que también envía feedback
@@ -345,7 +364,7 @@ function AppInner() {
     for (const s of history) add(s);
     if (currentSong) add(currentSong);
     for (const id of liked) if (!byId.has(id)) byId.set(id, { videoId: id });
-    return [...byId.values()];
+    return [...byId.values()].map((s) => withLocalCover(s));
   }, [liked, likedMeta, queue, currentSong, history, downloads]);
 
   // Handlers de navegación a detalle

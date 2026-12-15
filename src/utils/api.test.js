@@ -74,6 +74,26 @@ describe("api.get — fallback a caché caducada cuando el backend cae", () => {
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("normaliza canciones descargadas con la portada local como primera fuente", async () => {
+    global.fetch = vi.fn().mockResolvedValue(
+      jsonResponse([
+        {
+          videoId: "dl1",
+          title: "Descargada",
+          downloaded: true,
+          coverLocal: "/music/covers/dl1.jpg",
+          thumbnail: "https://i.ytimg.com/vi/dl1/mqdefault.jpg",
+          thumbnails: [
+            { url: "https://i.ytimg.com/vi/dl1/maxresdefault.jpg", width: 1280, height: 720 },
+            { url: "https://i.ytimg.com/vi/dl1/mqdefault.jpg", width: 320, height: 180 },
+          ],
+        },
+      ]),
+    );
+    const songs = await api.get("/downloads");
+    expect(songs[0].thumbnails[0].url).toBe("http://127.0.0.1:8765/music/covers/dl1.jpg");
+  });
+
   it("el fallback stale también aplica con _skipCache (playlist abierta offline)", async () => {
     global.fetch = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
     await expect(api.get("/stale/skip", { _skipCache: true })).rejects.toMatchObject({

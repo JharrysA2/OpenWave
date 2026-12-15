@@ -273,6 +273,9 @@ async def home_quick_picks(request: Request):
     except Exception as e:
         logger.warning("quick-picks: %s", e)
         songs = None
+    # Marcas locales (offline): una canción descargada del historial debe
+    # reproducirse desde su MP3 y usar su portada de disco también aquí.
+    enrich_local_flags(songs or [])
     # Solo cachear con contenido: un fallo no debe congelar la portada
     # vacía durante el TTL.
     if songs:

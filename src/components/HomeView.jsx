@@ -69,12 +69,19 @@ function useHomeFeed() {
         timers.add(id);
       });
     const country = (navigator.language || "es").split("-")[1] || "GT";
-    const load = async (key, path) => {
+    const offline = () => typeof navigator !== "undefined" && navigator.onLine === false;
+    const load = async (key, path, needsNet = false) => {
+      // Sin conexión solo se pide lo local (/home/quick-picks): las fuentes
+      // de YouTube (Para ti, Tendencias, Álbumes) se omiten al instante en vez
+      // de encadenar timeouts/reintentos; el historial/descargas locales
+      // cubren sus secciones.
+      if (needsNet && offline()) return;
       for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
         if (attempt > 0) {
           await wait(RETRY_DELAYS_MS[attempt - 1]);
           if (!alive) return;
         }
+        if (needsNet && offline()) return;
         try {
           const data = await api.get(path);
           const items = Array.isArray(data?.results) ? data.results : [];
@@ -89,9 +96,9 @@ function useHomeFeed() {
     };
     Promise.allSettled([
       load("recents", "/home/quick-picks"),
-      load("forYou", "/home/for-you"),
-      load("trending", `/trending?country=${country}`),
-      load("albums", "/home/albums"),
+      load("forYou", "/home/for-you", true),
+      load("trending", `/trending?country=${country}`, true),
+      load("albums", "/home/albums", true),
     ]).then(() => {
       if (alive) setSettled(true);
     });
@@ -447,6 +454,7 @@ export default function HomeView({
   isPlaying: isActuallyPlaying,
   playSong,
   history = [],
+  downloads = [],
   accentColor = "#a78bfa",
   onSearch,
   openOptions,
@@ -463,11 +471,17 @@ export default function HomeView({
 }) {
   const { feed, settled } = useHomeFeed();
 
-  // Secciones (rejilla apilada): endpoints con fallback a historial
-  const recentsItems = (feed.recents || history.slice(0, LIMITS.recents)).slice(0, LIMITS.recents);
+  // Secciones (rejilla apilada): endpoints con fallback a historial/descargas
+  const baseRecents = history.length > 0 ? history : downloads;
+  const recentsItems = (feed.recents || baseRecents.slice(0, LIMITS.recents)).slice(
+    0,
+    LIMITS.recents,
+  );
   // Fallback de "Para ti": historial que no se ve ya en Recientes.
   const recentsIds = new Set(recentsItems.map((s) => s.videoId).filter(Boolean));
-  const forYouFallback = history.filter((s) => !recentsIds.has(s.videoId)).slice(0, LIMITS.forYou);
+  const forYouFallback = baseRecents
+    .filter((s) => !recentsIds.has(s.videoId))
+    .slice(0, LIMITS.forYou);
   const forYouItems = (feed.forYou || forYouFallback).slice(0, LIMITS.forYou);
   // Tendencias y Álbumes: sin fallback de historial — si el endpoint falla,
   // la sección no se pinta (nada de mezclar señas ajenas).

@@ -214,6 +214,7 @@ export const MainRouter = React.memo(function MainRouter({
             isPlaying={isPlaying}
             playSong={playSong}
             history={historyItems}
+            downloads={downloads}
             status={libraryStatus}
             errorCode={libraryErrorCode}
             onRetry={onRetryLibrary}

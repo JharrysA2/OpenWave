@@ -96,6 +96,7 @@ export default function DownloadsView({
         albumType: d.albumType || "",
         albumBrowseId: d.albumBrowseId || "",
         artistBrowseId: d.artistBrowseId || "",
+        coverLocal: d.coverLocal || "",
         size: d.size || 0,
         downloaded: true,
       })),

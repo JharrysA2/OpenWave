@@ -175,6 +175,20 @@ describe("PageReproductor", () => {
     const stored = JSON.parse(localStorage.getItem("sw_settings_v1") || "{}");
     expect(stored.queueRecommendations).toBe(true);
   });
+
+  it("descarga automática está activada por defecto y se puede desactivar", () => {
+    localStorage.removeItem("sw_settings_v1");
+    renderWithSettings(
+      <PageReproductor neonColor="#a78bfa" crossfadeDuration={0} setCrossfadeDuration={() => {}} />,
+    );
+    expect(screen.getByText("Descarga automática")).toBeInTheDocument();
+    const label = screen.getByText("Descarga automática");
+    const toggle = label.parentElement.parentElement.querySelector("div[role='switch']");
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(toggle);
+    const stored = JSON.parse(localStorage.getItem("sw_settings_v1") || "{}");
+    expect(stored.autoDownload).toBe(false);
+  });
 });
 
 // PageAlmacenamiento

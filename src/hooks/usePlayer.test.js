@@ -1936,4 +1936,149 @@ describe("usePlayer", () => {
     expect(relatedGets).toHaveLength(0);
     mockFetch.mockRestore();
   });
+
+  it("local-first: suena el MP3 local aunque la canción tenga downloaded=false", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((url) => {
+      const u = String(url);
+      if (u.includes("/stream/exists/localstale")) {
+        return jsonResponse({ exists: true, coverLocal: "/music/covers/localstale.jpg" });
+      }
+      if (u.includes("/stream-url/")) {
+        return jsonResponse({ url: "https://stream.example.com/remote.mp4", headers: {} });
+      }
+      if (u.includes("/queue/")) return jsonResponse({ tracks: [] });
+      return jsonResponse({});
+    });
+    const audio = createMockAudio();
+    const { result } = renderHook(() => usePlayer());
+    result.current.audioRef.current = audio;
+
+    await act(async () => {
+      await result.current.playSong({ videoId: "localstale", title: "Local", downloaded: false });
+    });
+
+    expect(audio.src).toContain("/stream/localstale");
+    expect(audio.src).not.toContain("stream.example.com");
+    expect(result.current.currentSong.downloaded).toBe(true);
+    expect(result.current.currentSong.coverLocal).toBe("/music/covers/localstale.jpg");
+    expect(fetchSpy.mock.calls.some(([u]) => String(u).includes("/stream/exists/localstale"))).toBe(
+      true,
+    );
+    fetchSpy.mockRestore();
+  });
+
+  it("descarga automática: baja en segundo plano la canción que suena y avisa", async () => {
+    let exists = false;
+    let posts = 0;
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((url, init) => {
+      const u = String(url);
+      if (u.includes("/stream/exists/autovid")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: { get: () => "application/json" },
+          json: () =>
+            Promise.resolve({ exists, coverLocal: exists ? "/music/covers/autovid.jpg" : "" }),
+          text: () => Promise.resolve(""),
+        });
+      }
+      if (u.includes("/download/autovid") && init?.method === "POST") {
+        posts += 1;
+        exists = true;
+        return jsonResponse({ ok: true });
+      }
+      if (u.includes("/stream-url/")) {
+        return jsonResponse({ url: "https://stream.example.com/auto.mp4", headers: {} });
+      }
+      if (u.includes("/queue/")) return jsonResponse({ tracks: [] });
+      return jsonResponse({});
+    });
+    const onAutoDownloaded = vi.fn();
+    const audio = createMockAudio();
+    const { result } = renderHook(() =>
+      usePlayer(null, [], 0, "standard", "192", false, true, onAutoDownloaded),
+    );
+    result.current.audioRef.current = audio;
+
+    await act(async () => {
+      await result.current.playSong({ videoId: "autovid", title: "Auto" });
+    });
+    expect(posts).toBe(0); // no compite con el arranque de la reproducción
+
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1650)); // dispara el POST /download
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1400)); // polling de /stream/exists
+    });
+
+    expect(posts).toBe(1);
+    expect(onAutoDownloaded).toHaveBeenCalledTimes(1);
+    expect(result.current.currentSong.downloaded).toBe(true);
+    expect(result.current.currentSong.coverLocal).toBe("/music/covers/autovid.jpg");
+    fetchSpy.mockRestore();
+  });
+
+  it("descarga automática desactivada: no pide ninguna descarga", async () => {
+    let posts = 0;
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((url, init) => {
+      const u = String(url);
+      if (u.includes("/download/") && init?.method === "POST") {
+        posts += 1;
+        return jsonResponse({ ok: true });
+      }
+      if (u.includes("/stream/exists/")) return jsonResponse({ exists: false });
+      if (u.includes("/stream-url/")) {
+        return jsonResponse({ url: "https://stream.example.com/noauto.mp4", headers: {} });
+      }
+      if (u.includes("/queue/")) return jsonResponse({ tracks: [] });
+      return jsonResponse({});
+    });
+    const audio = createMockAudio();
+    const { result } = renderHook(() =>
+      usePlayer(null, [], 0, "standard", "192", false, false, vi.fn()),
+    );
+    result.current.audioRef.current = audio;
+
+    await act(async () => {
+      await result.current.playSong({ videoId: "noauto", title: "NoAuto" });
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1700));
+    });
+
+    expect(posts).toBe(0);
+    fetchSpy.mockRestore();
+  });
+
+  it("recoverPlayback vuelve a cargar en la posición actual por el proxy", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((url) => {
+      const u = String(url);
+      if (u.includes("/stream/exists/recov")) return jsonResponse({ exists: false });
+      if (u.includes("/stream-url/")) {
+        return jsonResponse({ url: "https://stream.example.com/recov.mp4", headers: {} });
+      }
+      if (u.includes("/queue/")) return jsonResponse({ tracks: [] });
+      return jsonResponse({});
+    });
+    const audio = createMockAudio();
+    const { result } = renderHook(() => usePlayer());
+    result.current.audioRef.current = audio;
+
+    await act(async () => {
+      await result.current.playSong({ videoId: "recov", title: "Recuperar" });
+    });
+    audio.currentTime = 42;
+    let ok = false;
+    await act(async () => {
+      ok = await result.current.recoverPlayback();
+    });
+
+    expect(ok).toBe(true);
+    expect(audio.src).toContain("/stream/play/recov");
+    expect(audio.src).toContain("quality=standard");
+    expect(audio.currentTime).toBe(42);
+    expect(audio.play).toHaveBeenCalledTimes(2);
+    fetchSpy.mockRestore();
+  });
 });

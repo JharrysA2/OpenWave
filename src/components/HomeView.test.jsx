@@ -375,6 +375,25 @@ describe("HomeView — bandas horizontales", () => {
     }
   });
 
+  it("sin internet usa las descargas locales sin pedir secciones de red", async () => {
+    const onLineSpy = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const downloads = [song("dl1", { downloaded: true, coverLocal: "/music/covers/dl1.jpg" })];
+    renderHome({ downloads });
+
+    expect(await screen.findByText("Song dl1")).toBeInTheDocument();
+    const paths = api.get.mock.calls.map((c) => String(c[0]));
+    expect(paths.some((p) => p.startsWith("/home/quick-picks"))).toBe(true);
+    expect(
+      paths.some(
+        (p) =>
+          p.startsWith("/home/for-you") ||
+          p.startsWith("/trending") ||
+          p.startsWith("/home/albums"),
+      ),
+    ).toBe(false);
+    onLineSpy.mockRestore();
+  });
+
   it("arrastrar la banda la scrollea y el gesto NO dispara la canción", () => {
     const playSong = vi.fn();
     const history = Array.from({ length: 8 }, (_, i) => song(`${i}`));

@@ -232,6 +232,7 @@ export const PlayerBar = memo(function PlayerBar({
   crossfadeDuration,
   onCrossfadeDuration,
   progressRef,
+  onChromeHoldChange,
 }) {
   const progressBarRef = useRef(null);
   const progressFillRef = useRef(null);
@@ -293,6 +294,12 @@ export const PlayerBar = memo(function PlayerBar({
   const cfBtnRef = useRef(null);
   const [cfPos, setCfPos] = useState({ bottom: 0, left: 0 });
   const [volPos, setVolPos] = useState({ bottom: 0, left: 0 });
+
+  // Popups propios: mientras estén abiertos el chrome de Letras no se oculta.
+  useEffect(() => {
+    onChromeHoldChange?.(Boolean(showVolSlider || cfOpen));
+  }, [showVolSlider, cfOpen, onChromeHoldChange]);
+  useEffect(() => () => onChromeHoldChange?.(false), [onChromeHoldChange]);
 
   // Progreso en tiempo real SIN setInterval ni re-renders
   //    `progressRef` (que escribe usePlayer) es la fuente de verdad. Antes

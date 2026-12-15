@@ -106,7 +106,6 @@ function CinemaTextCopy({ rows, wordIdx, className, current = false, testWords =
                   className={`cinema-word ${revealed ? "is-revealed" : "is-future"} ${
                     current && wordIndex === wordIdx ? "is-current" : ""
                   }`}
-                  style={{ visibility: revealed ? "visible" : "hidden" }}
                   data-word-index={wordIndex}
                   data-testid={testWords ? `cinema-word-${wordIndex}` : undefined}
                 >

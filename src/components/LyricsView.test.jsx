@@ -2054,11 +2054,16 @@ describe("LyricsView — vídeo de fondo", () => {
     preparado();
     renderLyrics();
 
-    // jsdom no mide: el respaldo son los 380 px fijos del panel.
+    // Con la portada oculta por defecto (Lista y Cine) el área de letras
+    // empieza en 0; al abrir la portada pasa a 380.
     const video = await screen.findByTestId("lyrics-video");
+    expect(video.style.left).toBe("0px");
+    expect(video.style.width).toBe("calc(100% - 0px)");
+    expect(video.style.objectFit).toBe("cover");
+
+    fireEvent.click(screen.getByTestId("lyrics-panel-toggle"));
     expect(video.style.left).toBe("380px");
     expect(video.style.width).toBe("calc(100% - 380px)");
-    expect(video.style.objectFit).toBe("cover");
   });
 
   it("sin el ajuste no hay cristal local y el fondo cubre todo como siempre", () => {
@@ -2198,5 +2203,176 @@ describe("LyricsView — letra visible", () => {
     fireEvent.click(screen.getByTestId("lyrics-visible-toggle"));
 
     await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled());
+  });
+});
+
+describe("LyricsView — panel de portada retráctil en Lista y Cine", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    mockApiGet.mockImplementation((path) => {
+      if (path.startsWith("/lyrics/")) return Promise.resolve({ lyrics: null, source: "test" });
+      if (path.startsWith("/queue/")) return Promise.resolve({ tracks: [] });
+      return Promise.resolve({});
+    });
+  });
+
+  it("arranca oculto en Lista y el botón chevron compartido lo abre/cierra con la animación de la sidebar", () => {
+    renderLyrics();
+    const panel = screen.getByTestId("lyrics-panel");
+    const core = screen.getByTestId("lyrics-panel-core");
+    const toggle = screen.getByTestId("lyrics-panel-toggle");
+
+    expect(panel.style.width).toBe("0px");
+    expect(panel).toHaveAttribute("aria-hidden", "true");
+    expect(panel.style.transition).toContain("width .28s cubic-bezier(.16,1,.3,1)");
+    expect(core.style.width).toBe("380px");
+    expect(core.style.minWidth).toBe("380px");
+    expect(core.style.transform).toBe("translateX(-16px)");
+    expect(core.style.opacity).toBe("0");
+    expect(core.style.visibility).toBe("hidden");
+
+    // Mismo diseño que el botón de ocultar la barra lateral de Inicio.
+    expect(toggle).toHaveAttribute("title", "Mostrar portada");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle.style.width).toBe("26px");
+    expect(toggle.style.height).toBe("26px");
+    expect(toggle.style.borderRadius).toBe("8px");
+    expect(toggle.style.background).toBe("transparent");
+    expect(toggle.querySelector("svg")).toHaveAttribute("width", "13");
+    expect(toggle.querySelector("path")).toHaveAttribute("d", "M9.5 6 L15.5 12 L9.5 18");
+    expect(screen.queryByTestId("cinema-panel-toggle")).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(panel.style.width).toBe("380px");
+    expect(panel).not.toHaveAttribute("aria-hidden");
+    expect(core.style.transform).toBe("translateX(0)");
+    expect(core.style.opacity).toBe("1");
+    expect(core.style.visibility).toBe("visible");
+    expect(toggle).toHaveAttribute("title", "Ocultar portada");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle.querySelector("path")).toHaveAttribute("d", "M14.5 6 L8.5 12 L14.5 18");
+
+    fireEvent.click(toggle);
+    expect(panel.style.width).toBe("0px");
+    expect(core.style.transform).toBe("translateX(-16px)");
+    expect(core.style.opacity).toBe("0");
+    expect(core.style.visibility).toBe("hidden");
+  });
+
+  it("en Cine el botón chevron aparece y el panel también arranca oculto", () => {
+    localStorage.setItem(
+      SW_SETTINGS_KEY,
+      JSON.stringify({ lyricsStyle: "cinema", perfMode: "balanced", perfModeMigrated: true }),
+    );
+    renderLyrics();
+
+    expect(screen.getByTestId("lyrics-panel-toggle")).toBeInTheDocument();
+    expect(screen.getByTestId("lyrics-panel").style.width).toBe("0px");
+    expect(screen.queryByTestId("cinema-panel-toggle")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("lyrics-panel-toggle"));
+    expect(screen.getByTestId("lyrics-panel").style.width).toBe("380px");
+  });
+
+  it("al cambiar de modo vuelve a ocultar la portada", async () => {
+    renderLyrics();
+    const panel = screen.getByTestId("lyrics-panel");
+    fireEvent.click(screen.getByTestId("lyrics-panel-toggle"));
+    expect(panel.style.width).toBe("380px");
+
+    fireEvent.click(screen.getByTitle("Configuración de letras"));
+    fireEvent.click(await screen.findByText("Apariencia"));
+    fireEvent.click(await screen.findByRole("button", { name: "Cine" }));
+
+    await waitFor(() => expect(panel.style.width).toBe("0px"));
+    expect(screen.getByTestId("lyrics-panel-toggle")).toHaveAttribute("title", "Mostrar portada");
+  });
+});
+
+describe("LyricsView — ojo en modo Cine", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    mockApiGet.mockImplementation((path) => {
+      if (path.startsWith("/lyrics/")) {
+        return Promise.resolve({
+          lyrics: ["[00:01.00]Linea uno", "[00:05.00]Linea dos"],
+          source: "test",
+        });
+      }
+      if (path.startsWith("/queue/")) return Promise.resolve({ tracks: [] });
+      return Promise.resolve({});
+    });
+  });
+
+  it("oculta toda la letra en Cine, no solo los efectos VHS", async () => {
+    localStorage.setItem(
+      SW_SETTINGS_KEY,
+      JSON.stringify({ lyricsStyle: "cinema", perfMode: "balanced", perfModeMigrated: true }),
+    );
+    renderLyrics({ progressRef: { current: 1.5 } });
+
+    await screen.findByTestId("cinema-stage");
+    const revealed = document.querySelector(".cinema-word.is-revealed");
+    expect(revealed).toBeTruthy();
+    // Sin `visibility: visible` inline: hereda el hidden del panel.
+    expect(revealed.style.visibility).toBe("");
+
+    fireEvent.click(screen.getByTestId("lyrics-visible-toggle"));
+    await waitFor(() =>
+      expect(screen.getByTestId("lyrics-scroll").style.visibility).toBe("hidden"),
+    );
+    expect(screen.getByTestId("lyrics-scroll").style.opacity).toBe("0");
+    expect(JSON.parse(localStorage.getItem(SW_SETTINGS_KEY) || "{}").lyricsVisible).toBe(false);
+    expect(screen.getByTestId("cinema-stage")).toBeInTheDocument();
+    expect(revealed.style.visibility).not.toBe("visible");
+
+    fireEvent.click(screen.getByTestId("lyrics-visible-toggle"));
+    await waitFor(() =>
+      expect(screen.getByTestId("lyrics-scroll").style.visibility).toBe("visible"),
+    );
+    expect(screen.getByTestId("lyrics-scroll").style.opacity).toBe("1");
+  });
+});
+
+describe("LyricsView — chrome que se desvanece a los 3 s", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    mockApiGet.mockImplementation((path) => {
+      if (path.startsWith("/lyrics/")) return Promise.resolve({ lyrics: null, source: "test" });
+      if (path.startsWith("/queue/")) return Promise.resolve({ tracks: [] });
+      return Promise.resolve({});
+    });
+  });
+
+  it("los botones superiores se desvanecen con chromeHidden y vuelven al mostrarse", () => {
+    const { rerender } = renderLyrics();
+    const controls = screen.getByTestId("lyrics-top-controls");
+    expect(controls.style.opacity).toBe("1");
+    expect(controls.style.pointerEvents).toBe("auto");
+    expect(controls.style.transition).toContain("opacity .25s cubic-bezier(.16,1,.3,1)");
+    expect(controls).toContainElement(screen.getByTestId("lyrics-panel-toggle"));
+
+    rerender(
+      <SettingsProvider>
+        <LyricsView {...defaultProps} progressRef={{ current: 0 }} chromeHidden />
+      </SettingsProvider>,
+    );
+    expect(controls.style.opacity).toBe("0");
+    expect(controls.style.pointerEvents).toBe("none");
+    expect(controls).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("mantiene el chrome visible mientras hay un modal de Letras abierto", async () => {
+    const onHold = vi.fn();
+    renderLyrics({ onChromeHoldChange: onHold });
+    expect(onHold).toHaveBeenLastCalledWith(false);
+
+    fireEvent.click(screen.getByTitle("Configuración de letras"));
+    await waitFor(() => expect(onHold).toHaveBeenLastCalledWith(true));
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(onHold).toHaveBeenLastCalledWith(false));
   });
 });

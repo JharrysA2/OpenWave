@@ -15,6 +15,7 @@ import { useLibrary } from "./hooks/useLibrary";
 import { useToast } from "./hooks/useToast";
 import { useSongOptions } from "./hooks/useSongOptions";
 import { useEscBack } from "./hooks/useEscape";
+import { useCursorIdle } from "./hooks/useCursorIdle";
 import { useSavedEntities } from "./hooks/useSavedEntities";
 import { useEntityOptions } from "./hooks/useEntityOptions";
 import { useMediaSession } from "./hooks/useMediaSession";
@@ -194,9 +195,14 @@ function AppInner() {
   const [selectedPlaylist, setSelectedPlaylist] = useState(null);
   const [showCreatePlaylistModal, setShowCreatePlaylistModal] = useState(false);
   const [showSettingsPanel, setShowSettingsPanel] = useState(false);
+  const [lyricsChromeHold, setLyricsChromeHold] = useState(false);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(
     () => typeof window !== "undefined" && window.innerWidth >= 1280,
   );
+
+  // En la pantalla de Letras (Lista o Cine), player bar y botones superiores
+  // se desvanecen tras 3 s sin mover el cursor; cualquier movimiento los trae.
+  const lyricsChromeHidden = useCursorIdle(lyricsOpen, 3000, lyricsChromeHold);
 
   // Temporizador de apagado (Ajustes → Reproductor y sonido)
   // `sleep` = { at: timestamp (ms) en el que pausar, minutes: preset elegido };
@@ -967,6 +973,8 @@ function AppInner() {
             isPlaying={isPlaying}
             downloaded={downloadedIds.has(currentSong?.videoId)}
             topOffset={customTitleBar ? 32 : 0}
+            chromeHidden={lyricsChromeHidden}
+            onChromeHoldChange={setLyricsChromeHold}
           />
         </Suspense>
       )}
@@ -985,7 +993,16 @@ function AppInner() {
             pointerEvents: "none",
           }}
         >
-          <div style={{ pointerEvents: "all" }}>
+          <div
+            data-testid="player-bar-shell"
+            aria-hidden={lyricsChromeHidden || undefined}
+            inert={lyricsChromeHidden ? "" : undefined}
+            style={{
+              pointerEvents: lyricsChromeHidden ? "none" : "all",
+              opacity: lyricsChromeHidden ? 0 : 1,
+              transition: "opacity .25s cubic-bezier(.16,1,.3,1)",
+            }}
+          >
             <PlayerBar
               song={currentSong}
               isPlaying={isPlaying}
@@ -1007,6 +1024,7 @@ function AppInner() {
               crossfadeDuration={crossfadeDuration}
               onCrossfadeDuration={handleCrossfadeDurationChange}
               progressRef={progressRef}
+              onChromeHoldChange={setLyricsChromeHold}
             />
           </div>
         </div>

@@ -111,8 +111,10 @@ describe("CinemaLyricsStage", () => {
     expect(screen.getByTestId("cinema-word-2")).toHaveTextContent("MI");
     expect(screen.getByTestId("cinema-word-3")).toHaveTextContent("INSTINTO");
     expect(screen.getByTestId("cinema-word-3")).toHaveClass("is-future");
-    expect(screen.getByTestId("cinema-word-3").style.visibility).toBe("hidden");
-    expect(screen.getByTestId("cinema-word-5").style.visibility).toBe("hidden");
+    // Sin visibility inline: las palabras heredan la visibilidad del panel
+    // (si el ojo oculta la letra, también se ocultan las ya reveladas).
+    expect(screen.getByTestId("cinema-word-3").style.visibility).toBe("");
+    expect(screen.getByTestId("cinema-word-5").style.visibility).toBe("");
     expect(screen.getByRole("button", { name: "Buscar: YO SIGO MI" })).toBeInTheDocument();
     expect(container.querySelector(".cinema-sr-only")).toHaveTextContent("YO SIGO MI");
   });
@@ -151,9 +153,10 @@ describe("CinemaLyricsStage", () => {
   it("con wordIdx -1 enseña la primera palabra en vez de una línea en blanco", () => {
     renderStage({ wordIdx: -1 });
 
-    expect(screen.getByTestId("cinema-word-0").style.visibility).toBe("visible");
-    expect(screen.getByTestId("cinema-word-0")).toHaveClass("is-current");
-    expect(screen.getByTestId("cinema-word-1").style.visibility).toBe("hidden");
+    expect(screen.getByTestId("cinema-word-0").style.visibility).toBe("");
+    expect(screen.getByTestId("cinema-word-0")).toHaveClass("is-revealed", "is-current");
+    expect(screen.getByTestId("cinema-word-1")).toHaveClass("is-future");
+    expect(screen.getByTestId("cinema-word-1").style.visibility).toBe("");
   });
 
   it("revela una palabra más sin cambiar las filas", () => {
@@ -172,8 +175,8 @@ describe("CinemaLyricsStage", () => {
         clickSeek
       />,
     );
-    expect(screen.getByTestId("cinema-word-3").style.visibility).toBe("visible");
-    expect(screen.getByTestId("cinema-word-3")).toHaveClass("is-current");
+    expect(screen.getByTestId("cinema-word-3").style.visibility).toBe("");
+    expect(screen.getByTestId("cinema-word-3")).toHaveClass("is-revealed", "is-current");
     expect(
       [...document.querySelectorAll(".cinema-copy--front .cinema-row")].map(
         (row) => row.textContent,

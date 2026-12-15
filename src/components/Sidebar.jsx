@@ -3,6 +3,7 @@ import { FONT } from "../constants";
 import { COLORS, RADIUS, TRANSITIONS, GLASS, safeAccentText } from "../utils/theme";
 import { Ic } from "../icons/Icons";
 import { Logo } from "./Logo";
+import { CollapseToggleButton } from "./CollapseToggleButton";
 
 export const Sidebar = React.memo(function Sidebar({
   tab,
@@ -100,55 +101,12 @@ export const Sidebar = React.memo(function Sidebar({
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "4px", flexShrink: 0 }}>
             {/* Retraer barra lateral («) */}
-            <button
-              data-testid="sidebar-collapse-btn"
+            <CollapseToggleButton
+              testId="sidebar-collapse-btn"
               onClick={onToggle}
               title="Ocultar barra lateral"
-              aria-label="Ocultar barra lateral"
-              style={{
-                width: "26px",
-                height: "26px",
-                borderRadius: "8px",
-                flexShrink: 0,
-                background: "transparent",
-                border: "none",
-                color: "rgba(255,255,255,.5)",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                transition:
-                  "background .15s cubic-bezier(.16,1,.3,1), color .15s cubic-bezier(.16,1,.3,1), transform .15s cubic-bezier(.16,1,.3,1)",
-              }}
-              onMouseDown={(e) => {
-                e.currentTarget.style.transform = "scale(0.9)";
-              }}
-              onMouseUp={(e) => {
-                e.currentTarget.style.transform = "scale(1)";
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.background = "rgba(255,255,255,.10)";
-                e.currentTarget.style.color = "rgba(255,255,255,.9)";
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.background = "transparent";
-                e.currentTarget.style.color = "rgba(255,255,255,.5)";
-                e.currentTarget.style.transform = "scale(1)";
-              }}
-            >
-              <svg
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.3"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M14.5 6 L8.5 12 L14.5 18" />
-              </svg>
-            </button>
+              ariaLabel="Ocultar barra lateral"
+            />
             {/* Settings button — Apple-style: circle with subtle glass */}
             <button
               data-testid="settings-btn"

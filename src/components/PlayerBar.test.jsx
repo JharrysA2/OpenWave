@@ -628,3 +628,18 @@ describe("PlayerBar — progreso imperativo", () => {
     expect(src).not.toContain('backdropFilter: "none"');
   });
 });
+
+describe("PlayerBar — hold del chrome de Letras", () => {
+  it("avisa al abrir el popup de volumen y libera el hold al desmontar", async () => {
+    const onChromeHoldChange = vi.fn();
+    const { unmount } = renderBar({ song, onChromeHoldChange });
+    expect(onChromeHoldChange).toHaveBeenLastCalledWith(false);
+
+    const volBtn = screen.getAllByRole("button")[5];
+    fireEvent.mouseOver(volBtn.parentElement);
+    await waitFor(() => expect(onChromeHoldChange).toHaveBeenLastCalledWith(true));
+
+    unmount();
+    expect(onChromeHoldChange).toHaveBeenLastCalledWith(false);
+  });
+});

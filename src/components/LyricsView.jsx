@@ -35,6 +35,7 @@ import {
 import { preblurUrlToDataUrl } from "../utils/imageBlur";
 import { codeFromReason } from "../utils/errorCodes";
 import { StatusState } from "./StatusState";
+import { CollapseToggleButton } from "./CollapseToggleButton";
 import { KaraokeWords } from "./lyrics/KaraokeWords";
 import { CinemaLyricsStage } from "./lyrics/CinemaLyricsStage";
 
@@ -1486,6 +1487,8 @@ export function LyricsView({
   downloaded = false,
   isPlaying = true,
   topOffset = 32,
+  chromeHidden = false,
+  onChromeHoldChange,
 }) {
   const { settings, updateSetting } = useSettings();
   const lyricsVisible = settings.lyricsVisible !== false;
@@ -1499,7 +1502,7 @@ export function LyricsView({
   const scrollResume = Number(settings.lyricsScrollResume ?? 3);
   const autoScrollEnabled = Number.isFinite(scrollResume) && scrollResume > 0;
   const [isSynced, setIsSynced] = useState(false);
-  const [cinemaPanelOpen, setCinemaPanelOpen] = useState(!cinemaStyle);
+  const [panelOpen, setPanelOpen] = useState(false);
   const [showCinemaTitle, setShowCinemaTitle] = useState(false);
   const cinemaTitleCheckedRef = useRef("");
 
@@ -1545,11 +1548,12 @@ export function LyricsView({
     isSynced &&
     Array.isArray(lyrics) &&
     lyrics.length > 0;
-  // El panel de portada arranca cerrado al entrar en Cine y se restaura al
-  // volver a la lista o quedarse sin letra sincronizada.
+  // La portada/cola arranca oculta en ambos modos (Lista y Cine) y se vuelve a
+  // ocultar al cambiar de modo; el botón chevron de arriba la muestra/oculta.
   useEffect(() => {
-    setCinemaPanelOpen(!showCinemaStage);
-  }, [showCinemaStage]);
+    if (!open) return;
+    setPanelOpen(false);
+  }, [open, cinemaStyle]);
   // Ref (no dispara re-render): marca que el próximo fetch debe saltarse
   //    el cache. Evita el doble disparo que causaba resetear reloadCounter.
   const skipCacheRef = useRef(false);
@@ -1596,7 +1600,7 @@ export function LyricsView({
       observer?.disconnect();
       window.removeEventListener("resize", medir);
     };
-  }, [open]);
+  }, [open, panelOpen]);
 
   const prepareEsRef = useRef(null);
   // Token por apertura/canción: invalida los callbacks del vídeo anterior.
@@ -1908,6 +1912,14 @@ export function LyricsView({
   const [openSearchModal, setOpenSearchModal] = useState(false);
   const [openSourceModal, setOpenSourceModal] = useState(false);
   const [openEditModal, setOpenEditModal] = useState(false);
+
+  // Con un modal de Letras abierto el chrome (player bar + botones de arriba)
+  // no debe desvanecerse; al cerrarlo se reanuda el temporizador de 3 s.
+  const lyricsModalOpen = showLyricsSettings || openSearchModal || openSourceModal || openEditModal;
+  useEffect(() => {
+    onChromeHoldChange?.(lyricsModalOpen);
+  }, [lyricsModalOpen, onChromeHoldChange]);
+  useEffect(() => () => onChromeHoldChange?.(false), [onChromeHoldChange]);
 
   const handleSearchLyrics = useCallback((title, artist, sources) => {
     const req = ++searchLyricsReqRef.current;
@@ -2716,8 +2728,8 @@ export function LyricsView({
   const fontSizeMap = { small: "30px", medium: "36px", large: "44px" };
   const lyricsFontSize = fontSizeMap[settings.lyricsFontSize] || "36px";
   const textAlign = settings.lyricsTextPos === "center" ? "center" : "left";
-  const cinemaPanelHidden = showCinemaStage && !cinemaPanelOpen;
-  const defaultVideoLeft = cinemaPanelHidden ? 0 : 380;
+  const panelHidden = !panelOpen;
+  const defaultVideoLeft = panelOpen ? 380 : 0;
   const cinemaLite = !animOn || !blurOn || solidOn;
   // El vídeo ocupa la capa 1 (en vez de la portada) cuando está listo y su
   // estado pertenece a la canción actual (sin el desfase de la anterior).
@@ -2941,38 +2953,32 @@ export function LyricsView({
         />
       </div>
 
-      {/* Botones superiores: 3-puntitos (config) + Cerrar */}
+      {/* Botones superiores: portada + ojo + configuración + cerrar */}
       <div
+        data-testid="lyrics-top-controls"
+        aria-hidden={chromeHidden || undefined}
+        inert={chromeHidden ? "" : undefined}
         style={{
           position: "absolute",
           top: "18px",
           right: "22px",
           zIndex: 10,
           display: "flex",
+          alignItems: "center",
           gap: "10px",
+          opacity: chromeHidden ? 0 : 1,
+          pointerEvents: chromeHidden ? "none" : "auto",
+          transition: "opacity .25s cubic-bezier(.16,1,.3,1)",
         }}
       >
-        {showCinemaStage && (
-          <button
-            type="button"
-            onClick={() => setCinemaPanelOpen((value) => !value)}
-            title={cinemaPanelOpen ? "Ocultar portada" : "Mostrar portada"}
-            aria-label={cinemaPanelOpen ? "Ocultar portada" : "Mostrar portada"}
-            aria-expanded={cinemaPanelOpen}
-            data-testid="cinema-panel-toggle"
-            style={btnGlass}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.background = `color-mix(in srgb, ${accentColor} 22%, transparent)`;
-              e.currentTarget.style.color = COLORS.textPrimary;
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = "rgba(255,255,255,.08)";
-              e.currentTarget.style.color = COLORS.settingsIcon;
-            }}
-          >
-            {Ic.img}
-          </button>
-        )}
+        <CollapseToggleButton
+          testId="lyrics-panel-toggle"
+          onClick={() => setPanelOpen((value) => !value)}
+          title={panelOpen ? "Ocultar portada" : "Mostrar portada"}
+          ariaLabel={panelOpen ? "Ocultar portada" : "Mostrar portada"}
+          expanded={panelOpen}
+          direction={panelOpen ? "left" : "right"}
+        />
         {/* Ojo — oculta/muestra la letra sin abrir el modal */}
         <button
           onClick={() => updateSetting("lyricsVisible", !lyricsVisible)}
@@ -3145,277 +3151,294 @@ export function LyricsView({
         />
       )}
 
-      {/* Panel izquierdo: portada grande, cola y relacionadas. */}
+      {/* Panel izquierdo: portada grande, cola y relacionadas.
+          Retracción idéntica a la barra lateral de Inicio: el contenedor
+          recorta su width y el núcleo interior (380px fijos) se desliza y
+          atenúa, sin aplastar el contenido. */}
       <div
         data-testid="lyrics-panel"
-        aria-hidden={cinemaPanelHidden || undefined}
-        inert={cinemaPanelHidden ? "" : undefined}
+        aria-hidden={panelHidden || undefined}
+        inert={panelHidden ? "" : undefined}
         style={{
-          width: cinemaPanelHidden ? "0px" : "380px",
+          width: panelOpen ? "380px" : "0px",
           flexShrink: 0,
           display: "flex",
-          flexDirection: "column",
-          padding: cinemaPanelHidden ? "0px" : "30px 28px 20px",
-          gap: cinemaPanelHidden ? "0px" : "20px",
           overflow: "hidden",
           zIndex: 1,
           background: "rgba(12,12,16,.72)",
-          borderRightWidth: cinemaPanelHidden ? "0px" : "1px",
-          borderRightStyle: "solid",
-          borderRightColor: COLORS.borderSubtle,
-          transition:
-            "width .38s cubic-bezier(.16,1,.3,1), padding .38s cubic-bezier(.16,1,.3,1), gap .38s cubic-bezier(.16,1,.3,1), border-right-width .38s cubic-bezier(.16,1,.3,1)",
+          transition: "width .28s cubic-bezier(.16,1,.3,1)",
         }}
       >
-        {/* Album art — CUADRADO completo */}
         <div
+          data-testid="lyrics-panel-core"
           style={{
-            width: "100%",
-            aspectRatio: "1",
-            borderRadius: RADIUS.default,
-            overflow: "hidden",
-            background: COLORS.surfaceCoverBg,
-            border: `1px solid ${COLORS.borderSubtle}`,
-            flexShrink: 0,
-            maxHeight: "340px",
+            width: "380px",
+            minWidth: "380px",
+            height: "100%",
+            display: "flex",
+            flexDirection: "column",
+            padding: "30px 28px 20px",
+            gap: "20px",
+            borderRight: `1px solid ${COLORS.borderSubtle}`,
+            transform: panelOpen ? "translateX(0)" : "translateX(-16px)",
+            opacity: panelOpen ? 1 : 0,
+            visibility: panelOpen ? "visible" : "hidden",
+            transition:
+              "transform .28s cubic-bezier(.16,1,.3,1), " +
+              "opacity .18s cubic-bezier(.16,1,.3,1), " +
+              "visibility .28s linear",
           }}
         >
-          <MusicCover
-            thumbnails={song.thumbnails}
-            src={song.thumbnail}
-            displaySize={380}
-            alt=""
-            style={{ width: "100%", height: "100%" }}
-          />
-        </div>
-
-        {/* Song info */}
-        <div style={{ minWidth: 0 }}>
+          {/* Album art — CUADRADO completo */}
           <div
             style={{
-              ...TYPOGRAPHY.h2,
+              width: "100%",
+              aspectRatio: "1",
+              borderRadius: RADIUS.default,
               overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-              color: COLORS.textPrimary,
+              background: COLORS.surfaceCoverBg,
+              border: `1px solid ${COLORS.borderSubtle}`,
+              flexShrink: 0,
+              maxHeight: "340px",
             }}
           >
-            {song.title}
+            <MusicCover
+              thumbnails={song.thumbnails}
+              src={song.thumbnail}
+              displaySize={380}
+              alt=""
+              style={{ width: "100%", height: "100%" }}
+            />
           </div>
-          <div
-            style={{
-              fontSize: "15px",
-              color: safeAccentText(accentColor),
-              fontWeight: "700",
-              marginTop: "4px",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {song.artist}
-          </div>
-        </div>
 
-        {/* Queue — con Lock/Unlock toggle y soporte Drag & Drop */}
-        <div style={{ flex: 1, overflow: "hidden", display: "flex", flexDirection: "column" }}>
-          {/* Header de la cola con botón candado */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              marginBottom: "12px",
-            }}
-          >
-            <span
+          {/* Song info */}
+          <div style={{ minWidth: 0 }}>
+            <div
               style={{
-                fontSize: "16px",
-                fontWeight: "800",
-                color: `${accentColor}dd`,
-                letterSpacing: ".5px",
-                textTransform: "uppercase",
+                ...TYPOGRAPHY.h2,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+                color: COLORS.textPrimary,
               }}
             >
-              Cola
-            </span>
-            <button
-              onClick={() => setEditMode((v) => !v)}
-              title={editMode ? "Bloquear edición" : "Desbloquear edición"}
+              {song.title}
+            </div>
+            <div
               style={{
-                width: "32px",
-                height: "32px",
-                borderRadius: "8px",
-                // Material del player bar, sin contorno: el candado bloqueado
-                // es cristal y desbloqueado (editMode) tinte del acento.
-                ...BAR_BTN_GLASS,
-                background: editMode ? `${mutedAccent(accentColor)}30` : BAR_BTN_GLASS.background,
+                fontSize: "15px",
                 color: safeAccentText(accentColor),
-                cursor: "pointer",
+                fontWeight: "700",
+                marginTop: "4px",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {song.artist}
+            </div>
+          </div>
+
+          {/* Queue — con Lock/Unlock toggle y soporte Drag & Drop */}
+          <div style={{ flex: 1, overflow: "hidden", display: "flex", flexDirection: "column" }}>
+            {/* Header de la cola con botón candado */}
+            <div
+              style={{
                 display: "flex",
                 alignItems: "center",
-                justifyContent: "center",
-                fontSize: "16px",
-                transition:
-                  "background .2s cubic-bezier(.16,1,.3,1), color .2s cubic-bezier(.16,1,.3,1), " +
-                  "transform .2s cubic-bezier(.16,1,.3,1)",
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.background = `${mutedAccent(accentColor)}30`;
-                e.currentTarget.style.color = safeAccentText(accentColor);
-                e.currentTarget.style.transform = "scale(1.1)";
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.background = editMode
-                  ? `${mutedAccent(accentColor)}30`
-                  : BAR_BTN_GLASS.background;
-                e.currentTarget.style.color = safeAccentText(accentColor);
-                e.currentTarget.style.transform = "scale(1)";
+                justifyContent: "space-between",
+                marginBottom: "12px",
               }}
             >
-              {editMode ? Ic.unlock(18) : Ic.lock(18)}
-            </button>
-          </div>
-
-          <div
-            style={{
-              flex: 1,
-              overflowY: "auto",
-              display: "flex",
-              flexDirection: "column",
-              gap: "0px",
-            }}
-            className="queue-scroll"
-          >
-            {/* DndContext + SortableContext para drag & drop */}
-            <DndContext
-              sensors={sensors}
-              collisionDetection={closestCenter}
-              onDragEnd={handleDragEnd}
-            >
-              <SortableContext items={queueIds} strategy={verticalListSortingStrategy}>
-                {queue.map((qSong, i) => {
-                  const isCurrent = i === queueIndex;
-                  const isPast = i < queueIndex;
-                  const isUpcoming = i > queueIndex;
-                  // Las claves del cache llevan la calidad (id|calidad):
-                  // basta con una entrada cacheada para este video.
-                  const sc = streamCacheRef?.current;
-                  const isPrecached = !!(
-                    sc &&
-                    Object.keys(sc).some(
-                      (k) => k === qSong.videoId || k.startsWith(`${qSong.videoId}|`),
-                    )
-                  );
-
-                  return (
-                    <div
-                      key={qSong.videoId || `q-${i}`}
-                      className="swipe-wrapper"
-                      style={{
-                        position: "relative",
-                        overflow: "visible",
-                        borderRadius: RADIUS.default,
-                        marginBottom: "14px",
-                      }}
-                    >
-                      {/* Fondo que se revela al hacer swipe (Quitar) */}
-                      <div
-                        className="swipe-bg"
-                        style={{
-                          position: "absolute",
-                          inset: 0,
-                          background: "rgba(239,68,68,.92)",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "flex-end",
-                          padding: "0 18px",
-                          borderRadius: RADIUS.default,
-                          opacity: 0,
-                          pointerEvents: "none",
-                          transition: "opacity .15s",
-                        }}
-                      >
-                        <span
-                          style={{
-                            color: "#fff",
-                            fontWeight: "800",
-                            fontSize: "12px",
-                            letterSpacing: ".5px",
-                          }}
-                        >
-                          Quitar ✕
-                        </span>
-                      </div>
-
-                      {/* Contenido arrastrable (sortable) y swipable */}
-                      <div
-                        className="sortable-content"
-                        onPointerDown={(e) => handleSwipePointerDown(e, i)}
-                        style={{
-                          position: "relative",
-                          zIndex: 1,
-                          touchAction: editMode ? "pan-y" : "auto",
-                          // Prevenir selección de texto durante swipe activo
-                          userSelect: swipeData.index === i ? "none" : "",
-                          WebkitUserSelect: swipeData.index === i ? "none" : "",
-                          // Swipe transform via React state (no DOM mutation)
-                          //    Así React reconcilia sin conflicto con dnd-kit
-                          transform:
-                            swipeData.index === i && swipeData.exiting
-                              ? `translateX(${Math.min(swipeData.delta, SWIPE_MAX_DISPLAY)}px)`
-                              : swipeData.index === i
-                                ? `translateX(${swipeData.delta}px)`
-                                : "",
-                          opacity: swipeData.index === i && swipeData.exiting ? "0" : "",
-                          transition:
-                            swipeData.index === i && (swipeData.exiting || swipeData.snapBack)
-                              ? swipeData.exiting
-                                ? "transform .35s cubic-bezier(.16,1,.3,1), opacity .3s ease"
-                                : "transform .25s cubic-bezier(.16,1,.3,1)"
-                              : swipeData.index === i
-                                ? "none"
-                                : "",
-                        }}
-                      >
-                        <SortableQueueItem
-                          song={qSong}
-                          index={i}
-                          isCurrent={isCurrent}
-                          isPast={isPast}
-                          isUpcoming={isUpcoming}
-                          isPrecached={isPrecached}
-                          editMode={editMode}
-                          accentColor={accentColor}
-                          onPlaySong={(s) => {
-                            // Clic en la COLA: saltar al índice de la pista
-                            // dentro de la cola viva y marcar fromQueue para
-                            // que playSong NO reconstruya la radio (la cola
-                            // del panel es la cola que ya está montada).
-                            const i = queue.findIndex((x) => x?.videoId === s?.videoId);
-                            if (i >= 0) setQueueIndex(i);
-                            playSong(s, 0, true);
-                          }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </SortableContext>
-            </DndContext>
-
-            {queue.length === 0 && (
-              <div
+              <span
                 style={{
-                  ...TYPOGRAPHY.body,
-                  color: COLORS.textMuted,
-                  textAlign: "center",
-                  paddingTop: "24px",
+                  fontSize: "16px",
+                  fontWeight: "800",
+                  color: `${accentColor}dd`,
+                  letterSpacing: ".5px",
+                  textTransform: "uppercase",
                 }}
               >
-                Sin canciones en cola
-              </div>
-            )}
+                Cola
+              </span>
+              <button
+                onClick={() => setEditMode((v) => !v)}
+                title={editMode ? "Bloquear edición" : "Desbloquear edición"}
+                style={{
+                  width: "32px",
+                  height: "32px",
+                  borderRadius: "8px",
+                  // Material del player bar, sin contorno: el candado bloqueado
+                  // es cristal y desbloqueado (editMode) tinte del acento.
+                  ...BAR_BTN_GLASS,
+                  background: editMode ? `${mutedAccent(accentColor)}30` : BAR_BTN_GLASS.background,
+                  color: safeAccentText(accentColor),
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: "16px",
+                  transition:
+                    "background .2s cubic-bezier(.16,1,.3,1), color .2s cubic-bezier(.16,1,.3,1), " +
+                    "transform .2s cubic-bezier(.16,1,.3,1)",
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.background = `${mutedAccent(accentColor)}30`;
+                  e.currentTarget.style.color = safeAccentText(accentColor);
+                  e.currentTarget.style.transform = "scale(1.1)";
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.background = editMode
+                    ? `${mutedAccent(accentColor)}30`
+                    : BAR_BTN_GLASS.background;
+                  e.currentTarget.style.color = safeAccentText(accentColor);
+                  e.currentTarget.style.transform = "scale(1)";
+                }}
+              >
+                {editMode ? Ic.unlock(18) : Ic.lock(18)}
+              </button>
+            </div>
+
+            <div
+              style={{
+                flex: 1,
+                overflowY: "auto",
+                display: "flex",
+                flexDirection: "column",
+                gap: "0px",
+              }}
+              className="queue-scroll"
+            >
+              {/* DndContext + SortableContext para drag & drop */}
+              <DndContext
+                sensors={sensors}
+                collisionDetection={closestCenter}
+                onDragEnd={handleDragEnd}
+              >
+                <SortableContext items={queueIds} strategy={verticalListSortingStrategy}>
+                  {queue.map((qSong, i) => {
+                    const isCurrent = i === queueIndex;
+                    const isPast = i < queueIndex;
+                    const isUpcoming = i > queueIndex;
+                    // Las claves del cache llevan la calidad (id|calidad):
+                    // basta con una entrada cacheada para este video.
+                    const sc = streamCacheRef?.current;
+                    const isPrecached = !!(
+                      sc &&
+                      Object.keys(sc).some(
+                        (k) => k === qSong.videoId || k.startsWith(`${qSong.videoId}|`),
+                      )
+                    );
+
+                    return (
+                      <div
+                        key={qSong.videoId || `q-${i}`}
+                        className="swipe-wrapper"
+                        style={{
+                          position: "relative",
+                          overflow: "visible",
+                          borderRadius: RADIUS.default,
+                          marginBottom: "14px",
+                        }}
+                      >
+                        {/* Fondo que se revela al hacer swipe (Quitar) */}
+                        <div
+                          className="swipe-bg"
+                          style={{
+                            position: "absolute",
+                            inset: 0,
+                            background: "rgba(239,68,68,.92)",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "flex-end",
+                            padding: "0 18px",
+                            borderRadius: RADIUS.default,
+                            opacity: 0,
+                            pointerEvents: "none",
+                            transition: "opacity .15s",
+                          }}
+                        >
+                          <span
+                            style={{
+                              color: "#fff",
+                              fontWeight: "800",
+                              fontSize: "12px",
+                              letterSpacing: ".5px",
+                            }}
+                          >
+                            Quitar ✕
+                          </span>
+                        </div>
+
+                        {/* Contenido arrastrable (sortable) y swipable */}
+                        <div
+                          className="sortable-content"
+                          onPointerDown={(e) => handleSwipePointerDown(e, i)}
+                          style={{
+                            position: "relative",
+                            zIndex: 1,
+                            touchAction: editMode ? "pan-y" : "auto",
+                            // Prevenir selección de texto durante swipe activo
+                            userSelect: swipeData.index === i ? "none" : "",
+                            WebkitUserSelect: swipeData.index === i ? "none" : "",
+                            // Swipe transform via React state (no DOM mutation)
+                            //    Así React reconcilia sin conflicto con dnd-kit
+                            transform:
+                              swipeData.index === i && swipeData.exiting
+                                ? `translateX(${Math.min(swipeData.delta, SWIPE_MAX_DISPLAY)}px)`
+                                : swipeData.index === i
+                                  ? `translateX(${swipeData.delta}px)`
+                                  : "",
+                            opacity: swipeData.index === i && swipeData.exiting ? "0" : "",
+                            transition:
+                              swipeData.index === i && (swipeData.exiting || swipeData.snapBack)
+                                ? swipeData.exiting
+                                  ? "transform .35s cubic-bezier(.16,1,.3,1), opacity .3s ease"
+                                  : "transform .25s cubic-bezier(.16,1,.3,1)"
+                                : swipeData.index === i
+                                  ? "none"
+                                  : "",
+                          }}
+                        >
+                          <SortableQueueItem
+                            song={qSong}
+                            index={i}
+                            isCurrent={isCurrent}
+                            isPast={isPast}
+                            isUpcoming={isUpcoming}
+                            isPrecached={isPrecached}
+                            editMode={editMode}
+                            accentColor={accentColor}
+                            onPlaySong={(s) => {
+                              // Clic en la COLA: saltar al índice de la pista
+                              // dentro de la cola viva y marcar fromQueue para
+                              // que playSong NO reconstruya la radio (la cola
+                              // del panel es la cola que ya está montada).
+                              const i = queue.findIndex((x) => x?.videoId === s?.videoId);
+                              if (i >= 0) setQueueIndex(i);
+                              playSong(s, 0, true);
+                            }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </SortableContext>
+              </DndContext>
+
+              {queue.length === 0 && (
+                <div
+                  style={{
+                    ...TYPOGRAPHY.body,
+                    color: COLORS.textMuted,
+                    textAlign: "center",
+                    paddingTop: "24px",
+                  }}
+                >
+                  Sin canciones en cola
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -3436,8 +3459,11 @@ export function LyricsView({
           justifyContent: textAlign === "center" ? "center" : "flex-start",
           zIndex: 1,
           // Se oculta sin desmontar: el panel conserva su caja (areaVideo no
-          // se recoloca) y el fondo/vídeo queda limpio.
+          // se recoloca) y el fondo/vídeo queda limpio. La opacidad a 0
+          // garantiza que la letra de Cine desaparezca aunque un hijo fije su
+          // propia visibilidad.
           visibility: lyricsVisible ? "visible" : "hidden",
+          opacity: lyricsVisible ? 1 : 0,
           // El «glide» del auto-scroll (`scrollIntoView` suave al cambiar de
           // línea) medía ~9 pts por pico cuando el scroller no era una capa
           // propia: cada fotograma del desplazamiento re-rasterizaba el texto

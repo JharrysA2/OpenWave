@@ -191,6 +191,13 @@ vi.mock("./components/PlayerBar", () => ({
   ),
 }));
 
+vi.mock("./components/LyricsView", () => {
+  const LyricsView = ({ chromeHidden }) => (
+    <div data-testid="lyrics-view-mock" data-hidden={chromeHidden ? "true" : "false"} />
+  );
+  return { LyricsView, default: LyricsView };
+});
+
 vi.mock("./components/HomeView", () => {
   const HomeView = ({ currentSong, playSong, history, accentColor, openOptions }) => (
     <div data-testid="home-view">
@@ -475,6 +482,32 @@ describe("App — Componente principal", () => {
   it("should pass isPlaying=false to PlayerBar by default", () => {
     render(<App />);
     expect(screen.getByTestId("player-bar")).toHaveTextContent("Paused");
+  });
+
+  it("en Letras, el player bar se desvanece a los 3 s y vuelve al mover el cursor", () => {
+    vi.useFakeTimers();
+    mockPlayer.lyricsOpen = true;
+    try {
+      render(<App />);
+      const shell = screen.getByTestId("player-bar-shell");
+      expect(shell.style.opacity).toBe("1");
+      expect(shell.style.pointerEvents).toBe("all");
+
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(shell.style.opacity).toBe("0");
+      expect(shell.style.pointerEvents).toBe("none");
+
+      act(() => {
+        window.dispatchEvent(new Event("mousemove"));
+      });
+      expect(shell.style.opacity).toBe("1");
+      expect(shell.style.pointerEvents).toBe("all");
+    } finally {
+      mockPlayer.lyricsOpen = false;
+      vi.useRealTimers();
+    }
   });
 
   // Audio elements

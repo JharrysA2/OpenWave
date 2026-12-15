@@ -317,6 +317,28 @@ describe("HomeView", () => {
     expect(card.style.background).not.toContain("gradient");
     expect(card.style.backdropFilter ?? "").toBe("");
   });
+
+  it("las tarjetas blindan el scroll: sin content-visibility, transition ni transform", () => {
+    renderHome({ history: [song("a"), song("b")] });
+    const card = screen.getAllByTestId("feed-card")[0];
+    expect(card).toHaveClass("ow-card");
+    expect(card.style.contentVisibility ?? "").toBe("");
+    expect(card.style.transition ?? "").toBe("");
+    const baseBg = card.style.background;
+    fireEvent.mouseEnter(card);
+    expect(card.style.background).not.toBe(baseBg);
+    expect(card.style.transform ?? "").toBe("");
+    fireEvent.mouseLeave(card);
+    expect(card.style.transform ?? "").toBe("");
+  });
+
+  it("la banda desactiva el anclaje de scroll y las portadas cargan anticipadas", () => {
+    renderHome({ history: [song("a")] });
+    const shelf = screen.getByTestId("grid-recents");
+    expect(shelf.style.overflowAnchor).toBe("none");
+    const cover = shelf.querySelector('[data-testid="music-cover"]');
+    expect(cover).toBeTruthy();
+  });
 });
 
 // Bandas horizontales (shelves) — el inicio en filas con scroll-x

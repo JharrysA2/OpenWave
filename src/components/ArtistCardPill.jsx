@@ -1,6 +1,6 @@
 import React from "react";
 import { MusicCover } from "./MusicCover";
-import { GLASS, LAYOUTS, RADIUS, SPACING, TRANSITIONS, ANIMATIONS } from "../utils/theme";
+import { GLASS, LAYOUTS, RADIUS, SPACING, ANIMATIONS } from "../utils/theme";
 
 /**
  * Pill circular de artista (SearchView/ArtistView).
@@ -16,10 +16,9 @@ export default React.memo(function ArtistCardPill({
 }) {
   return (
     <div
+      className="ow-card"
       onClick={onClick}
       style={{
-        contentVisibility: "auto",
-        containIntrinsicSize: "auto 104px",
         ...ANIMATIONS.fadeSlideUp(animationDelay),
         display: "flex",
         flexDirection: "column",
@@ -29,7 +28,6 @@ export default React.memo(function ArtistCardPill({
         cursor: "pointer",
         padding: "8px",
         borderRadius: RADIUS.card,
-        transition: TRANSITIONS.fast,
       }}
       onMouseEnter={(e) => {
         e.currentTarget.style.background = GLASS.cardHover.background;
@@ -45,6 +43,7 @@ export default React.memo(function ArtistCardPill({
           src={artist.thumbnail}
           displaySize={80}
           alt={artist.name}
+          eager
           style={{ width: "72px", height: "72px" }}
         />
       </div>

@@ -173,6 +173,9 @@ function Shelf({ testid, children }) {
         gap: SPACING.card.gap,
         overflowX: "auto",
         overflowY: "hidden",
+        // WebKitGTK ancla el scroll al último elemento hover/medido: en
+        // bandas horizontales con hover eso provoca saltos al desplazar.
+        overflowAnchor: "none",
         padding: "20px 6px 16px 0",
         marginTop: "-20px",
         marginBottom: "12px",
@@ -204,6 +207,7 @@ function FeedCard({
   return (
     <div
       data-testid="feed-card"
+      className="ow-card"
       onClick={onClick}
       style={{
         ...ANIMATIONS.fadeSlideUp(160 + Math.min(index, 10) * 45),
@@ -212,11 +216,12 @@ function FeedCard({
         backdropFilter: undefined,
         WebkitBackdropFilter: undefined,
         // Sin contorno: cristal del player bar y las esquinas redondeadas de
-        // siempre.
+        // siempre. Sin transition ni transform en hover: durante el scroll de
+        // las bandas WebKitGTK 2.54 creaba capas por tarjeta y dejaba frames
+        // viejos/cortados; el hover cambia solo el fondo, sin capa nueva.
         background: isPlaying ? withAlpha(accentColor, "22") : COLORS.surfaceCard,
         borderRadius: RADIUS.default,
         cursor: "pointer",
-        transition: "background .16s ease, transform .16s ease",
         border: `1px solid ${COLORS.borderSubtle}`,
         boxShadow: cardShadow,
         position: "relative",
@@ -228,14 +233,11 @@ function FeedCard({
         e.currentTarget.style.background = isPlaying
           ? withAlpha(accentColor, "2e")
           : COLORS.surfaceCardHover;
-        e.currentTarget.style.transform = "translateY(-2px)";
       }}
       onMouseLeave={(e) => {
         e.currentTarget.style.background = isPlaying
           ? withAlpha(accentColor, "22")
           : COLORS.surfaceCard;
-        e.currentTarget.style.transform = "translateY(0)";
-        e.currentTarget.style.boxShadow = cardShadow;
       }}
     >
       <div
@@ -250,6 +252,7 @@ function FeedCard({
           src={item.thumbnail}
           displaySize={200}
           alt={item.title}
+          eager
           style={{ width: "100%", aspectRatio: "1" }}
         />
         {/* Indicador de reproducción en esquina inferior derecha (canciones) */}
@@ -358,6 +361,7 @@ function PlaylistCard({ playlist, index, accentColor, onClick }) {
   const cardShadow = "none";
   return (
     <div
+      className="ow-card"
       onClick={onClick}
       style={{
         ...ANIMATIONS.fadeSlideUp(160 + Math.min(index, 10) * 45),
@@ -372,15 +376,12 @@ function PlaylistCard({ playlist, index, accentColor, onClick }) {
         // Mismo ancho fijo que FeedCard: caben en la banda con scroll-x.
         width: "180px",
         flex: SHELF_CARD,
-        transition: "background .16s ease, transform .16s ease",
       }}
       onMouseEnter={(e) => {
         e.currentTarget.style.background = COLORS.surfaceCardHover;
-        e.currentTarget.style.transform = "translateY(-2px)";
       }}
       onMouseLeave={(e) => {
         e.currentTarget.style.background = COLORS.surfaceCard;
-        e.currentTarget.style.transform = "translateY(0)";
       }}
     >
       <div
@@ -396,7 +397,7 @@ function PlaylistCard({ playlist, index, accentColor, onClick }) {
           <img
             src={cover}
             alt=""
-            loading="lazy"
+            loading="eager"
             decoding="async"
             style={{ width: "100%", height: "100%", objectFit: "cover" }}
           />

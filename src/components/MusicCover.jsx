@@ -11,6 +11,10 @@ const MusicCover = memo(function MusicCover({
   className,
   displaySize = 176,
   priority = false,
+  // Carga anticipada para carátulas de tarjetas/bandas: con `lazy` las
+  // imágenes que entran al hacer scroll se decodifican en pleno desplazamiento
+  // y WebKitGTK pinta huecos o saltos.
+  eager = false,
 }) {
   // Memo: sources, srcset y blur
   const { allSrcs, srcSetStr, blurSrc } = useMemo(
@@ -91,6 +95,7 @@ const MusicCover = memo(function MusicCover({
       {/* Blur placeholder (visible hasta que carga la imagen real) */}
       {blurSrc && !loaded && (
         <img
+          className="ow-cover-blur"
           src={blurSrc}
           alt=""
           aria-hidden="true"
@@ -110,6 +115,7 @@ const MusicCover = memo(function MusicCover({
 
       {/* Imagen principal */}
       <img
+        className="ow-cover-img"
         key={displaySrc}
         ref={(el) => {
           if (el && el.complete && el.naturalWidth > 0 && !loaded) {
@@ -121,7 +127,7 @@ const MusicCover = memo(function MusicCover({
         sizes={!useProxy && useSrcSet ? `${displaySize}px` : undefined}
         alt={alt || ""}
         crossOrigin={undefined}
-        loading={priority ? "eager" : "lazy"}
+        loading={priority || eager ? "eager" : "lazy"}
         fetchpriority={priority ? "high" : "auto"}
         decoding="async"
         onLoad={() => setLoaded(true)}

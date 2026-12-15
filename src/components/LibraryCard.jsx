@@ -1,7 +1,7 @@
 import React from "react";
 import { Ic } from "../icons/Icons";
 import { MusicCover } from "./MusicCover";
-import { COLORS, LAYOUTS, RADIUS, TRANSITIONS, ANIMATIONS } from "../utils/theme";
+import { COLORS, LAYOUTS, RADIUS, ANIMATIONS } from "../utils/theme";
 
 function CardButton({ children, onClick, title, style, hover }) {
   // Hover declarativo: los estilos se recalculan en render, así que al salir
@@ -20,7 +20,6 @@ function CardButton({ children, onClick, title, style, hover }) {
     alignItems: "center",
     justifyContent: "center",
     padding: 0,
-    transition: "background .12s ease",
     ...style,
   };
   const style_ = hovered ? { ...base, ...(hover || { background: "rgba(20,20,26,.94)" }) } : base;
@@ -56,9 +55,8 @@ export const AlbumGridCard = React.memo(function AlbumGridCard({
       onClick={onClick}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
+      className="ow-card"
       style={{
-        contentVisibility: "auto",
-        containIntrinsicSize: "auto 220px",
         ...ANIMATIONS.fadeSlideUp(animationDelay),
         ...LAYOUTS.albumCard,
         background: hovered ? COLORS.surfaceCardHover : COLORS.surfaceCard,
@@ -66,9 +64,7 @@ export const AlbumGridCard = React.memo(function AlbumGridCard({
         boxShadow: "none",
         backdropFilter: undefined,
         WebkitBackdropFilter: undefined,
-        transform: hovered ? "translateY(-2px)" : "translateY(0)",
         minWidth: 0,
-        transition: `${TRANSITIONS.fast}, transform .12s ease`,
       }}
     >
       <div style={{ position: "relative" }}>
@@ -77,6 +73,7 @@ export const AlbumGridCard = React.memo(function AlbumGridCard({
           src={album.thumbnail}
           displaySize={240}
           alt={album.title}
+          eager
           style={{ width: "100%", aspectRatio: "1" }}
         />
         {onPlay && (
@@ -100,7 +97,6 @@ export const AlbumGridCard = React.memo(function AlbumGridCard({
               }}
               hover={{
                 background: `color-mix(in srgb, ${accentColor} 88%, white)`,
-                transform: "scale(1.08)",
                 boxShadow: `0 0 0 2px color-mix(in srgb, var(--neon-fg) 30%, transparent)`,
               }}
             >
@@ -161,16 +157,14 @@ export const ArtistGridCard = React.memo(function ArtistGridCard({
       onClick={onClick}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
+      className="ow-card"
       style={{
-        contentVisibility: "auto",
-        containIntrinsicSize: "auto 200px",
         ...ANIMATIONS.fadeSlideUp(animationDelay),
         background: hovered ? COLORS.surfaceCardHover : COLORS.surfaceCard,
         border: `1px solid ${COLORS.borderSubtle}`,
         boxShadow: "none",
         backdropFilter: undefined,
         WebkitBackdropFilter: undefined,
-        transform: hovered ? "translateY(-2px)" : "translateY(0)",
         borderRadius: RADIUS.default,
         display: "flex",
         flexDirection: "column",
@@ -180,7 +174,6 @@ export const ArtistGridCard = React.memo(function ArtistGridCard({
         cursor: "pointer",
         position: "relative",
         minWidth: 0,
-        transition: `${TRANSITIONS.fast}, transform .12s ease`,
       }}
     >
       <div style={{ position: "relative" }}>
@@ -190,6 +183,7 @@ export const ArtistGridCard = React.memo(function ArtistGridCard({
             src={artist.thumbnail}
             displaySize={130}
             alt={artist.name}
+            eager
             style={{ width: "110px", height: "110px" }}
           />
         </div>

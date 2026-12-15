@@ -26,9 +26,8 @@ export default React.memo(function SongRow({
 }) {
   return (
     <div
+      className="ow-row"
       style={{
-        contentVisibility: "auto",
-        containIntrinsicSize: "auto 60px",
         ...ANIMATIONS.staggerFast(index),
         ...LAYOUTS.songRow(isActive, accentColor),
         ...style,

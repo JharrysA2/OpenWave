@@ -250,6 +250,13 @@ describe("MusicCover", () => {
     expect(img.src).toContain("example.com");
   });
 
+  it("con eager carga la portada al momento y marca las clases del blindaje", () => {
+    const { container } = render(<MusicCover src="https://example.com/img.jpg" alt="" eager />);
+    const img = container.querySelector("img.ow-cover-img");
+    expect(img).toBeInTheDocument();
+    expect(img.getAttribute("loading")).toBe("eager");
+  });
+
   // Custom displaySize and style
 
   it("should apply custom style to the wrapper", () => {

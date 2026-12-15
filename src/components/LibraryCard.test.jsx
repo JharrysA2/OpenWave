@@ -47,15 +47,16 @@ describe("LibraryCard — hover declarativo (regresión del botón 'pegado')", (
     expect(play.style.background).toContain("167");
 
     fireEvent.mouseEnter(play);
-    // Nunca debe pasar a negro en hover (bug: rgba(0,0,0,.75) hardcodeado)
+    // Nunca debe pasar a negro en hover (bug: rgba(0,0,0,.75) hardcodeado).
+    // Sin transform: durante el scroll no debe crear capas por botón/tarjeta.
     expect(play.style.background).toContain("167");
-    expect(play.style.transform).toBe("scale(1.08)");
+    expect(play.style.transform ?? "").toBe("");
 
     fireEvent.mouseLeave(play);
     // Regresión clave: antes el mouseleave escribía rgba(0,0,0,.55) y el
     // acento se perdía hasta el siguiente re-render.
     expect(play.style.background).toContain("167");
-    expect(play.style.transform).not.toBe("scale(1.08)");
+    expect(play.style.transform ?? "").toBe("");
     expect(play.style.filter).toBe("");
   });
 
@@ -112,23 +113,34 @@ describe("LibraryCard — hover declarativo (regresión del botón 'pegado')", (
     expect(dots.style.background).toBe(baseBg);
   });
 
-  it("la tarjeta levanta y baja con el hover sin estilos residuales", () => {
+  it("la tarjeta cambia de fondo en hover sin transform ni content-visibility", () => {
     renderAlbum();
     const card = screen.getByText("Álbum Hover").parentElement.parentElement;
+    const baseBg = card.style.background;
+    expect(card).toHaveClass("ow-card");
+    expect(card.style.contentVisibility ?? "").toBe("");
+    expect(card.style.transform ?? "").toBe("");
     fireEvent.mouseEnter(card);
-    expect(card.style.transform).toBe("translateY(-2px)");
+    expect(card.style.background).not.toBe(baseBg);
+    expect(card.style.transform ?? "").toBe("");
     fireEvent.mouseLeave(card);
-    expect(card.style.transform).toBe("translateY(0)");
+    expect(card.style.background).toBe(baseBg);
+    expect(card.style.transform ?? "").toBe("");
   });
 
-  it("ArtistGridCard también restaura su hover", () => {
+  it("ArtistGridCard restaura su hover sin transform", () => {
     render(
       <ArtistGridCard artist={artist} subtitle="Artista" onClick={() => {}} onOptions={() => {}} />,
     );
     const card = screen.getByText("Artista Hover").parentElement.parentElement;
+    expect(card).toHaveClass("ow-card");
+    expect(card.style.contentVisibility ?? "").toBe("");
+    const baseBg = card.style.background;
     fireEvent.mouseEnter(card);
-    expect(card.style.transform).toBe("translateY(-2px)");
+    expect(card.style.background).not.toBe(baseBg);
+    expect(card.style.transform ?? "").toBe("");
     fireEvent.mouseLeave(card);
-    expect(card.style.transform).toBe("translateY(0)");
+    expect(card.style.background).toBe(baseBg);
+    expect(card.style.transform ?? "").toBe("");
   });
 });

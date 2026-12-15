@@ -93,13 +93,16 @@ fn sesion_wayland() -> Option<bool> {
 ///    frame al montar overlays con animación de opacidad se evita apagando esas
 ///    animaciones de entrada en Linux (`html.ow-linux` en index.html); el
 ///    resto de animaciones sigue.
-///  - **NVIDIA + X11**: el renderer DMABUF deja la ventana en blanco → se
-///    desactiva.
+///  - **Todas las GPUs/Gestor de ventanas**: `WEBKIT_DMABUF_RENDERER_FORCE_SHM=1`
+///    mantiene el compositor acelerado (Skia por defecto) pero fuerza el
+///    transporte de buffers por memoria compartida. Evita la ruta DMA-BUF
+///    cero-copia, que en WebKitGTK 2.54 deja frames parciales/cortados al
+///    hacer scroll o provoca errores Wayland con NVIDIA. No se usa
+///    `WEBKIT_DISABLE_DMABUF_RENDERER=1`: en 2.54 deja el renderer sin
+///    transporte y tira de pintado CPU completo (mucho más lento).
 ///  - **NVIDIA + Wayland**: solo se apaga el sync explícito de NVIDIA, que
 ///    presenta buffers sin inicializar (frames negros o basura al cambiar de
-///    pantalla). El renderer DMABUF **se mantiene**: desactivarlo
-///    (`WEBKIT_DISABLE_DMABUF_RENDERER=1`) obliga a WebKit a la ruta sin
-///    aceleración y la app va a cuenta gotas.
+///    pantalla).
 ///
 /// Si la persona ya fijó alguna de las variables, no se toca nada (su
 /// configuración manda).
@@ -108,20 +111,13 @@ fn aplicar_workarounds_webkit() {
     if std::env::var_os("WEBKIT_USE_SKIA_FOR_COMPOSITION").is_none() {
         std::env::set_var("WEBKIT_USE_SKIA_FOR_COMPOSITION", "1");
     }
+    if std::env::var_os("WEBKIT_DMABUF_RENDERER_FORCE_SHM").is_none() {
+        std::env::set_var("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1");
+    }
     if !hay_gpu_nvidia() {
         return;
     }
-    match sesion_wayland() {
-        Some(true) => {
-            if std::env::var_os("__NV_DISABLE_EXPLICIT_SYNC").is_none() {
-                std::env::set_var("__NV_DISABLE_EXPLICIT_SYNC", "1");
-            }
-        }
-        Some(false) => {
-            if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
-                std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
-            }
-        }
-        None => {}
+    if sesion_wayland() == Some(true) && std::env::var_os("__NV_DISABLE_EXPLICIT_SYNC").is_none() {
+        std::env::set_var("__NV_DISABLE_EXPLICIT_SYNC", "1");
     }
 }

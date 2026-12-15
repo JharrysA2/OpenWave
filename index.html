@@ -170,10 +170,17 @@
          que llevan cursor: pointer en línea. */
       .home-shelf {
         cursor: grab;
+        overflow-anchor: none;
       }
       .home-shelf.is-dragging,
       .home-shelf.is-dragging * {
         cursor: grabbing !important;
+      }
+      /* Durante el arrastre las tarjetas no reciben hover: evita cambiar
+         estilos de decenas de cards mientras el scroller se mueve. */
+      .home-shelf.is-dragging .ow-card,
+      .home-shelf.is-dragging .ow-row {
+        pointer-events: none;
       }
 
       .player-bar {
@@ -313,6 +320,48 @@
          opacidad en Linux, para que Skia no cuele la pantalla anterior. */
       html.ow-linux .ow-lyrics-bg-fade {
         transition: none !important;
+      }
+      /* ═══════════════════════════════════════════════════════════════════
+         BLINDAJE DE SCROLL DE TARJETAS — WebKitGTK 2.54 + Skia
+         Las tarjetas y filas no animan ni transicionan en Linux: un
+         `transform`/`transition`/`animation` por tarjeta crea capas propias
+         que el compositor reordena mientras se desplaza la banda o la lista y
+         deja frames viejos o cortados. Además se desactiva el anclaje de
+         scroll (saltos al pasar el ratón) y se quita el placeholder con
+         `filter: blur()` + fundido de opacidad de las portadas (el flash de
+         fin de animación de Skia 2.54). Mientras hay un scroll activo
+         (`html.ow-scrolling`), ninguna tarjeta/fila transiciona ni anima. */
+      html.ow-linux,
+      html.ow-linux * {
+        overflow-anchor: none !important;
+      }
+      html.ow-linux .ow-card,
+      html.ow-linux .ow-card *,
+      html.ow-linux .ow-row,
+      html.ow-linux .ow-row *,
+      html.ow-linux .home-shelf {
+        animation: none !important;
+        transition: none !important;
+        will-change: auto !important;
+      }
+      html.ow-linux .ow-cover-blur {
+        display: none !important;
+      }
+      html.ow-linux .ow-cover-img {
+        transition: none !important;
+      }
+      html.ow-scrolling .ow-card,
+      html.ow-scrolling .ow-card *,
+      html.ow-scrolling .ow-row,
+      html.ow-scrolling .ow-row * {
+        animation: none !important;
+        transition: none !important;
+      }
+      /* Mientras se desplaza, las cards no reciben hover: el puntero puede
+         cruzar decenas de tarjetas y no debe cambiar estilos en cada una. */
+      html.ow-scrolling .ow-card,
+      html.ow-scrolling .ow-row {
+        pointer-events: none;
       }
       * {
         box-sizing: border-box;

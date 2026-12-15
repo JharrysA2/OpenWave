@@ -538,18 +538,34 @@ se había retirado y, con la composición por regiones activa, el scroll de las
 tarjetas volvía a quedarse con frames viejos. El player bar conserva su
 cristal normal (`backdrop-filter: blur(10px)` en capa de fondo separada).
 
-Lo que se mantiene para que el pintado sea estable sin renunciar al consumo:
+**Blindaje del scroll de tarjetas (2026-12-15, tras seguir fallando):**
 
-- Se retira la transición global de `--neon` en `:root`: animar una custom
-  property heredada recalculaba el estilo de todo el árbol y repintaba todos
-  los controles que usan el acento en cada cambio de canción.
-- Se conserva el remontaje por `key` de las bandas de Inicio (sección C).
-- Se conserva `reactivar_webview`, que `useVisibility` invoca una vez (con
-  espera mínima de 1,5 s) si la ventana Tauri está visible y el documento
-  sigue en `hidden`; fuera de ese caso no hay IPC ni temporizadores extra.
-- Los controles del player bar siguen fuera de la capa con blur, sin
-  transiciones ni `transform` en hover, para evitar los parches rectangulares
-  de WebKitGTK 2.54.
+- **WebKitGTK/Skia**: además de apagar la composición por daños, se fija
+  `WEBKIT_DMABUF_RENDERER_FORCE_SHM=1` antes de crear la ventana para que el
+  compositor acelere sobre memoria compartida (evita la ruta DMA-BUF que deja
+  frames parciales/cortados al hacer scroll en 2.54 y el error de protocolo
+  Wayland con NVIDIA). Se retira `WEBKIT_DISABLE_DMABUF_RENDERER=1`: en 2.54
+  deja el renderer sin transporte y baja a pintado CPU completo.
+- **Sin `content-visibility: auto`** en tarjetas ni filas: WebKit no repinta
+  de forma fiable los bloques que revela el scroll.
+- **Sin capas por hover**: las cards y filas ya no aplican `transform` ni
+  `transition`/`animation` en Linux (`html.ow-linux .ow-card/.ow-row`); el
+  hover cambia solo fondo/borde. Las portadas de tarjetas cargan anticipadas
+  (`loading="eager"`) y sin placeholder `filter: blur()` ni fundido de
+  opacidad (el flash de fin de animación de Skia 2.54).
+- **Anclaje de scroll fuera**: `overflow-anchor: none` en Linux evita los
+  saltos de scroll cuando el ratón cruza tarjetas.
+- **Guardia de pintado**: `useScrollPaintGuard` marca `html.ow-scrolling`
+  mientras hay scroll (desactiva hover/transiciones de cards) y llama a
+  `refrescar_webview` (`queue_draw` del WebView) como máximo cada 200 ms y al
+  soltar, para recompensar cualquier tile que quede atrás. `scroll-fix.js`
+  ignora los scrollers internos (solo vigila el scroll raíz).
+- Se conserva el remontaje por `key` de las bandas de Inicio (sección C), la
+  retirada de la transición global de `--neon` en `:root` y
+  `reactivar_webview` como recuperación excepcional si el documento queda
+  `hidden` con la ventana visible.
+- El player bar conserva su blur normal (`blur(10px)` en capa aparte) y sus
+  controles siguen fuera de la capa con blur.
 
 ### Variables aplicadas por `main.rs`
 
@@ -559,9 +575,8 @@ manda):
 
 | Entorno | Variables aplicadas |
 |:--|:--|
-| Linux (cualquier GPU) | `WEBKIT_USE_SKIA_FOR_COMPOSITION=1` |
+| Linux (cualquier GPU) | `WEBKIT_USE_SKIA_FOR_COMPOSITION=1`, `WEBKIT_DMABUF_RENDERER_FORCE_SHM=1` |
 | NVIDIA + Wayland | + `__NV_DISABLE_EXPLICIT_SYNC=1` |
-| NVIDIA + X11 | + `WEBKIT_DISABLE_DMABUF_RENDERER=1` |
 
 La detección de NVIDIA lee `/sys/class/drm` (vendor `0x10de` o driver `nvidia`)
 y el backend de sesión (`GDK_BACKEND` → `XDG_SESSION_TYPE` → `WAYLAND_DISPLAY` /

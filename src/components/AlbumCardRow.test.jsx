@@ -23,6 +23,18 @@ describe("AlbumCardRow — rendimiento", () => {
     expect(card.style.backdropFilter ?? "").toBe("");
   });
 
+  it("no usa content-visibility ni transform (scroll estable en WebKitGTK)", () => {
+    const { container } = render(<AlbumCardRow album={album} onClick={() => {}} />);
+    const card = container.firstChild;
+    expect(card).toHaveClass("ow-card");
+    expect(card.style.contentVisibility ?? "").toBe("");
+    expect(card.style.containIntrinsicSize ?? "").toBe("");
+    expect(card.style.transform ?? "").toBe("");
+    fireEvent.mouseEnter(card);
+    expect(card.style.transform ?? "").toBe("");
+    fireEvent.mouseLeave(card);
+  });
+
   it("el botón ⋮ no aplica backdrop-filter", () => {
     const onOptions = vi.fn();
     render(<AlbumCardRow album={album} onClick={() => {}} onOptions={onOptions} />);

@@ -5,6 +5,7 @@ import {
   withLocalCover,
   localCoverUrl,
   getCoverSources,
+  getCoverCandidates,
   googleThumbBase,
   googleThumbnails,
   isGoogleThumbUrl,
@@ -303,5 +304,28 @@ describe("thumbnails — portada local (canciones descargadas)", () => {
     const out = withHDThumbnails({ ...localSong, downloaded: false });
     expect(out.thumbnails).toHaveLength(2);
     expect(out.thumbnails.some((t) => t.url.includes("/music/covers/"))).toBe(false);
+  });
+});
+
+describe("thumbnails — getCoverCandidates", () => {
+  it("ordena candidatos remotos por ancho descendente", () => {
+    const out = getCoverCandidates({ src: GOOGLE_URL });
+    expect(out.map((c) => c.width)).toEqual([2048, 1200, 576, 226, 120]);
+    expect(out[0].url).toContain("w2048");
+  });
+
+  it("coloca la portada local descargada primero, por delante de las remotas", () => {
+    const out = withHDThumbnails({
+      videoId: "loc1",
+      thumbnail: GOOGLE_URL,
+      downloaded: true,
+      coverLocal: "/music/covers/loc1.jpg",
+    });
+    const cands = getCoverCandidates(out);
+    expect(cands[0].url).toContain("/music/covers/loc1.jpg");
+    expect(cands[0].local).toBe(true);
+    expect(cands.slice(1).every((c) => !c.local)).toBe(true);
+    // El resto sigue ordenado de mayor a menor
+    expect(cands[1].width).toBeGreaterThanOrEqual(cands[2].width);
   });
 });

@@ -49,18 +49,17 @@ export const AlbumGridCard = React.memo(function AlbumGridCard({
   onOptions,
   animationDelay = 0,
 }) {
-  const [hovered, setHovered] = React.useState(false);
   return (
     <div
       onClick={onClick}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
       className="ow-card"
       style={{
         ...ANIMATIONS.fadeSlideUp(animationDelay),
         ...LAYOUTS.albumCard,
-        background: hovered ? COLORS.surfaceCardHover : COLORS.surfaceCard,
-        border: `1px solid ${COLORS.borderSubtle}`,
+        "--ow-card-bg": COLORS.surfaceCard,
+        "--ow-card-hover-bg": COLORS.surfaceCardHover,
+        "--ow-card-border": COLORS.borderSubtle,
+        "--ow-card-hover-border": COLORS.borderSubtle,
         boxShadow: "none",
         backdropFilter: undefined,
         WebkitBackdropFilter: undefined,
@@ -73,7 +72,6 @@ export const AlbumGridCard = React.memo(function AlbumGridCard({
           src={album.thumbnail}
           displaySize={240}
           alt={album.title}
-          eager
           style={{ width: "100%", aspectRatio: "1" }}
         />
         {onPlay && (
@@ -151,17 +149,16 @@ export const ArtistGridCard = React.memo(function ArtistGridCard({
   onOptions,
   animationDelay = 0,
 }) {
-  const [hovered, setHovered] = React.useState(false);
   return (
     <div
       onClick={onClick}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
       className="ow-card"
       style={{
         ...ANIMATIONS.fadeSlideUp(animationDelay),
-        background: hovered ? COLORS.surfaceCardHover : COLORS.surfaceCard,
-        border: `1px solid ${COLORS.borderSubtle}`,
+        "--ow-card-bg": COLORS.surfaceCard,
+        "--ow-card-hover-bg": COLORS.surfaceCardHover,
+        "--ow-card-border": COLORS.borderSubtle,
+        "--ow-card-hover-border": COLORS.borderSubtle,
         boxShadow: "none",
         backdropFilter: undefined,
         WebkitBackdropFilter: undefined,
@@ -183,7 +180,6 @@ export const ArtistGridCard = React.memo(function ArtistGridCard({
             src={artist.thumbnail}
             displaySize={130}
             alt={artist.name}
-            eager
             style={{ width: "110px", height: "110px" }}
           />
         </div>

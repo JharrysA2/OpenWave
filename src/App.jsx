@@ -18,7 +18,6 @@ import { useEscBack } from "./hooks/useEscape";
 import { useSavedEntities } from "./hooks/useSavedEntities";
 import { useEntityOptions } from "./hooks/useEntityOptions";
 import { useMediaSession } from "./hooks/useMediaSession";
-import { useScrollPaintGuard } from "./hooks/useScrollPaintGuard";
 import { withLocalCover } from "./utils/thumbnails";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { PlayerBar } from "./components/PlayerBar";
@@ -46,8 +45,6 @@ const LyricsView = React.memo(
 function AppInner() {
   const { settings, updateSetting } = useSettings();
   const customTitleBar = useWindowChrome();
-  // Blindaje de pintado al hacer scroll en tarjetas/listas (WebKitGTK 2.54).
-  useScrollPaintGuard();
 
   // Hooks personalizados
   const { toasts, show: toast } = useToast();

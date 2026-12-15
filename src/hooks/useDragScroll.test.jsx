@@ -26,15 +26,22 @@ function ShelfProbe({ onCardClick }) {
   );
 }
 
+/** Espera al rAF donde useDragScroll agrupa el scrollLeft. */
+const flushFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+
 describe("useDragScroll", () => {
-  it("arrastra: mousedown + mover scrollea la banda en horizontal", () => {
+  it("arrastra agrupando el scrollLeft por frame (mousedown + mover)", async () => {
     const onCardClick = vi.fn();
     render(<ShelfProbe onCardClick={onCardClick} />);
     const shelf = screen.getByTestId("shelf");
     shelf.scrollLeft = 40; // arrastre acumulado sobre el scroll actual
 
     fireEvent.mouseDown(shelf, { button: 0, clientX: 400 });
+    fireEvent.mouseMove(window, { clientX: 380, buttons: 1 });
     fireEvent.mouseMove(window, { clientX: 300, buttons: 1 }); // dx = -100
+    // Varios mousemove en el mismo frame: una sola escritura en rAF
+    expect(shelf.scrollLeft).toBe(40);
+    await flushFrame();
     expect(shelf.scrollLeft).toBe(140);
     fireEvent.mouseUp(window);
   });
@@ -53,7 +60,7 @@ describe("useDragScroll", () => {
     expect(onCardClick).toHaveBeenCalledTimes(1);
   });
 
-  it("el click que cierra un arrastre NO activa la tarjeta; el siguiente sí", () => {
+  it("el click que cierra un arrastre NO activa la tarjeta; el siguiente sí", async () => {
     const onCardClick = vi.fn();
     render(<ShelfProbe onCardClick={onCardClick} />);
     const shelf = screen.getByTestId("shelf");
@@ -62,6 +69,7 @@ describe("useDragScroll", () => {
     // Arrastre sobre la tarjeta → el click de cierre queda suprimido
     fireEvent.mouseDown(shelf, { button: 0, clientX: 400 });
     fireEvent.mouseMove(window, { clientX: 250, buttons: 1 });
+    await flushFrame();
     fireEvent.mouseUp(window);
     fireEvent.click(card);
     expect(onCardClick).not.toHaveBeenCalled();
@@ -84,7 +92,7 @@ describe("useDragScroll", () => {
     fireEvent.mouseUp(window);
   });
 
-  it("la zona de la barra de scroll no inicia arrastre (la mueve el browser)", () => {
+  it("la zona de la barra de scroll no inicia arrastre (la mueve el browser)", async () => {
     const onCardClick = vi.fn();
     render(<ShelfProbe onCardClick={onCardClick} />);
     const shelf = screen.getByTestId("shelf");
@@ -110,6 +118,7 @@ describe("useDragScroll", () => {
     // Dentro de la caja, el arrastre sí funciona
     fireEvent.mouseDown(shelf, { button: 0, clientX: 300 });
     fireEvent.mouseMove(window, { clientX: 200, buttons: 1 });
+    await flushFrame();
     expect(shelf.scrollLeft).toBe(100);
     fireEvent.mouseUp(window);
   });
@@ -125,13 +134,14 @@ describe("useDragScroll", () => {
     expect(shelf.classList.contains("is-dragging")).toBe(false);
   });
 
-  it("un mouseup perdido no deja la banda enganchada al volver el ratón", () => {
+  it("un mouseup perdido no deja la banda enganchada al volver el ratón", async () => {
     const onCardClick = vi.fn();
     render(<ShelfProbe onCardClick={onCardClick} />);
     const shelf = screen.getByTestId("shelf");
 
     fireEvent.mouseDown(shelf, { button: 0, clientX: 400 });
     fireEvent.mouseMove(window, { clientX: 300, buttons: 1 });
+    await flushFrame();
     expect(shelf.scrollLeft).toBe(100);
     expect(shelf.classList.contains("is-dragging")).toBe(true);
 

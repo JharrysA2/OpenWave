@@ -113,34 +113,31 @@ describe("LibraryCard — hover declarativo (regresión del botón 'pegado')", (
     expect(dots.style.background).toBe(baseBg);
   });
 
-  it("la tarjeta cambia de fondo en hover sin transform ni content-visibility", () => {
+  it("la tarjeta declara hover por CSS sin transform ni content-visibility", () => {
     renderAlbum();
     const card = screen.getByText("Álbum Hover").parentElement.parentElement;
-    const baseBg = card.style.background;
     expect(card).toHaveClass("ow-card");
     expect(card.style.contentVisibility ?? "").toBe("");
     expect(card.style.transform ?? "").toBe("");
-    fireEvent.mouseEnter(card);
-    expect(card.style.background).not.toBe(baseBg);
-    expect(card.style.transform ?? "").toBe("");
-    fireEvent.mouseLeave(card);
-    expect(card.style.background).toBe(baseBg);
-    expect(card.style.transform ?? "").toBe("");
+    // El hover vive en CSS (:hover) usando estas variables, sin handlers JS
+    expect(card.style.getPropertyValue("--ow-card-bg")).toBeTruthy();
+    expect(card.style.getPropertyValue("--ow-card-hover-bg")).not.toBe(
+      card.style.getPropertyValue("--ow-card-bg"),
+    );
+    expect(card.style.background ?? "").toBe("");
   });
 
-  it("ArtistGridCard restaura su hover sin transform", () => {
+  it("ArtistGridCard también usa hover por CSS sin transform", () => {
     render(
       <ArtistGridCard artist={artist} subtitle="Artista" onClick={() => {}} onOptions={() => {}} />,
     );
     const card = screen.getByText("Artista Hover").parentElement.parentElement;
     expect(card).toHaveClass("ow-card");
     expect(card.style.contentVisibility ?? "").toBe("");
-    const baseBg = card.style.background;
-    fireEvent.mouseEnter(card);
-    expect(card.style.background).not.toBe(baseBg);
     expect(card.style.transform ?? "").toBe("");
-    fireEvent.mouseLeave(card);
-    expect(card.style.background).toBe(baseBg);
-    expect(card.style.transform ?? "").toBe("");
+    expect(card.style.getPropertyValue("--ow-card-bg")).toBeTruthy();
+    expect(card.style.getPropertyValue("--ow-card-hover-bg")).not.toBe(
+      card.style.getPropertyValue("--ow-card-bg"),
+    );
   });
 });

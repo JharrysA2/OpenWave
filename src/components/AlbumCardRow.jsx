@@ -22,20 +22,16 @@ export default React.memo(function AlbumCardRow({
       style={{
         ...ANIMATIONS.fadeSlideUp(animationDelay),
         ...LAYOUTS.albumCard,
+        "--ow-card-bg": GLASS.card.background,
+        "--ow-card-hover-bg": GLASS.cardHover.background,
+        "--ow-card-border": GLASS.card.borderColor,
+        "--ow-card-hover-border": GLASS.cardHover.borderColor,
         // Sin backdrop-filter por tarjeta (regresión de rendimiento, mismo
         // criterio que LibraryCard): cada fila creaba su propio backdrop root
         // sobre la portada; sobre fondo plano el blur era imperceptible.
         backdropFilter: undefined,
         WebkitBackdropFilter: undefined,
         minWidth,
-      }}
-      onMouseEnter={(e) => {
-        e.currentTarget.style.background = GLASS.cardHover.background;
-        e.currentTarget.style.borderColor = GLASS.cardHover.borderColor;
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.background = GLASS.card.background;
-        e.currentTarget.style.borderColor = GLASS.card.borderColor;
       }}
     >
       <div style={{ position: "relative" }}>
@@ -44,7 +40,6 @@ export default React.memo(function AlbumCardRow({
           src={album.thumbnail}
           displaySize={160}
           alt={album.title}
-          eager
           style={{ width: "100%", aspectRatio: "1" }}
         />
         {onOptions && (

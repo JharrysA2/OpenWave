@@ -113,25 +113,28 @@ describe("HomeView", () => {
 
   // Sección 1: Recientes (cronológico, fallback = historial)
 
-  it("muestra Recientes desde el historial como fallback", () => {
+  it("muestra Recientes desde el historial como fallback", async () => {
     const history = Array.from({ length: 8 }, (_, i) => song(`${i}`));
     renderHome({ history });
-    expect(screen.getByText("Recientes")).toBeInTheDocument();
-    // El feed vino vacío → fallback historial: cada canción una sola vez
+    // Mientras quick-picks carga se muestra el esqueleto, no cards falsas
+    expect(screen.getByTestId("skeleton-recents")).toBeInTheDocument();
+    expect(screen.queryByText("Song 0")).not.toBeInTheDocument();
+    // El feed vino vacío → fallback historial una sola vez
+    expect(await screen.findByText("Recientes")).toBeInTheDocument();
     expect(screen.getAllByText("Song 0")).toHaveLength(1);
     expect(screen.getByText("Song 7")).toBeInTheDocument();
   });
 
-  it("limita Recientes a 18 canciones (el resto cae en Para ti)", () => {
+  it("limita Recientes a 18 canciones (el resto cae en Para ti)", async () => {
     const history = Array.from({ length: 25 }, (_, i) => song(`${i}`));
     renderHome({ history });
-    expect(screen.getByText("Recientes")).toBeInTheDocument();
-    const recents = within(screen.getByTestId("grid-recents"));
+    await waitFor(() => expect(screen.getByTestId("grid-recents")).toBeInTheDocument());
+    const recents = within(await screen.findByTestId("grid-recents"));
     expect(recents.getByText("Song 17")).toBeInTheDocument();
     expect(recents.queryByText("Song 18")).not.toBeInTheDocument();
     expect(recents.queryByText("Song 24")).not.toBeInTheDocument();
     // El resto del historial sí aparece, pero en Para ti (fallback dedup)
-    const forYou = within(screen.getByTestId("grid-for-you"));
+    const forYou = within(await screen.findByTestId("grid-for-you"));
     expect(forYou.getByText("Song 18")).toBeInTheDocument();
     expect(forYou.getByText("Song 24")).toBeInTheDocument();
   });
@@ -146,11 +149,11 @@ describe("HomeView", () => {
     expect(screen.getByText("¿Qué quieres escuchar?")).toBeInTheDocument();
   });
 
-  it("llama playSong al pulsar una canción de Recientes", () => {
+  it("llama playSong al pulsar una canción de Recientes", async () => {
     const playSong = vi.fn();
     const history = Array.from({ length: 8 }, (_, i) => song(`${i}`));
     renderHome({ history, playSong });
-    fireEvent.click(screen.getAllByText("Song 5")[0]);
+    fireEvent.click((await screen.findAllByText("Song 5"))[0]);
     expect(playSong).toHaveBeenCalledWith(
       expect.objectContaining({ videoId: "5", title: "Song 5" }),
     );
@@ -161,10 +164,14 @@ describe("HomeView", () => {
   it("muestra Para ti desde /home/for-you con su mix", async () => {
     mockFeed({ "/home/for-you": [song("fy1"), song("fy2"), song("fy3")] });
     renderHome();
-    expect(screen.queryByText("Para ti")).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.getByText("Para ti")).toBeInTheDocument());
+    // Mientras carga se ve el esqueleto de la sección, nunca su fallback
+    expect(screen.getByTestId("skeleton-for-you")).toBeInTheDocument();
+    expect(screen.queryByText("Song fy1")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("grid-for-you")).toBeInTheDocument());
+    expect(screen.getByText("Para ti")).toBeInTheDocument();
     expect(screen.getByText("Song fy1")).toBeInTheDocument();
     expect(screen.getByText("Song fy3")).toBeInTheDocument();
+    expect(screen.queryByTestId("skeleton-for-you")).not.toBeInTheDocument();
   });
 
   it("llama playSong al pulsar una canción de Para ti", async () => {
@@ -222,16 +229,52 @@ describe("HomeView", () => {
 
   // Fallback si un endpoint falla
 
-  it("si los endpoints fallan, la home sigue viva con el historial", async () => {
-    api.get.mockRejectedValue(new Error("backend caído"));
-    const history = Array.from({ length: 5 }, (_, i) => song(`${i}`));
+  it("si los endpoints fallan, el respaldo local espera al fallo definitivo", async () => {
+    vi.useFakeTimers();
+    try {
+      api.get.mockRejectedValue(new Error("backend caído"));
+      const history = Array.from({ length: 5 }, (_, i) => song(`${i}`));
+      renderHome({ history });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      // Primer fallo (backend en frío): sigue el esqueleto, nada de fallback
+      // que luego se sustituya.
+      expect(screen.getByTestId("skeleton-recents")).toBeInTheDocument();
+      expect(screen.queryByText("Recientes")).not.toBeInTheDocument();
+      expect(screen.queryByText("Song 0")).not.toBeInTheDocument();
+      expect(api.get).toHaveBeenCalledTimes(4);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000 + 10_000 + 20_000 + 1_000);
+      });
+      // Agotados los reintentos: respaldo local una sola vez; las secciones
+      // sin fallback no se pintan.
+      expect(screen.getByText("Recientes")).toBeInTheDocument();
+      expect(screen.getByText("Song 0")).toBeInTheDocument();
+      expect(screen.queryByTestId("skeleton-recents")).not.toBeInTheDocument();
+      expect(api.get).toHaveBeenCalledTimes(16);
+      expect(screen.queryByText("Tendencias")).not.toBeInTheDocument();
+      expect(screen.queryByText("Álbumes")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Recientes usa el mismo orden cronológico que quick-picks en el fallback", async () => {
+    const history = [
+      song("vieja", { lastPlayedAt: "2026-01-01T10:00:00" }),
+      song("nueva", { lastPlayedAt: "2026-03-01T10:00:00" }),
+      song("media", { lastPlayedAt: "2026-02-01T10:00:00" }),
+    ];
     renderHome({ history });
-    expect(screen.getByText("Recientes")).toBeInTheDocument();
-    expect(screen.getByText("Song 0")).toBeInTheDocument();
-    // Tendencias/Álbumes sin fallback → no se pintan, pero nada explota
-    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(4));
-    expect(screen.queryByText("Tendencias")).not.toBeInTheDocument();
-    expect(screen.queryByText("Álbumes")).not.toBeInTheDocument();
+    const grid = await screen.findByTestId("grid-recents");
+    const titles = within(grid)
+      .getAllByTestId("feed-card")
+      .map((card) => card.textContent);
+    expect(titles[0]).toContain("Song nueva");
+    expect(titles[1]).toContain("Song media");
+    expect(titles[2]).toContain("Song vieja");
   });
 
   // Reintentos del feed (primer arranque con backend en frío)
@@ -249,11 +292,18 @@ describe("HomeView", () => {
         return Promise.resolve({ results: [] });
       });
       renderHome();
+      await act(async () => {
+        await Promise.resolve();
+      });
+      // Tras el primer timeout sigue cargando (esqueleto), sin dar la sección
+      // por fallida ni pintar un respaldo que luego cambiaría.
       expect(screen.queryByText("Tendencias")).not.toBeInTheDocument();
+      expect(screen.getByTestId("skeleton-trending")).toBeInTheDocument();
       await act(async () => {
         await vi.advanceTimersByTimeAsync(5_100); // primer retry (5 s)
       });
       expect(screen.getByText("Tendencias")).toBeInTheDocument();
+      expect(screen.queryByTestId("skeleton-trending")).not.toBeInTheDocument();
       expect(trendingCalls).toBe(2);
     } finally {
       vi.useRealTimers();
@@ -293,48 +343,49 @@ describe("HomeView", () => {
 
   // Highlight + pulso
 
-  it("should highlight the current song", () => {
+  it("should highlight the current song", async () => {
     const history = Array.from({ length: 8 }, (_, i) => song(`${i}`));
     renderHome({ history, currentSong: song("6") });
-    expect(screen.getByText("Song 6")).toBeInTheDocument();
+    expect(await screen.findByText("Song 6")).toBeInTheDocument();
     expect(screen.getAllByText("Song 0")).toHaveLength(1);
   });
 
-  it("el pulso 'suena ahora' usa --neon-fg y currentColor, nunca #000 fijo", () => {
+  it("el pulso 'suena ahora' usa --neon-fg y currentColor, nunca #000 fijo", async () => {
     const history = Array.from({ length: 8 }, (_, i) => song(`${i}`));
     renderHome({ history, currentSong: song("0"), isPlaying: true, accentColor: "#ffffff" });
-    const pulse = screen.getByTestId("now-playing-pulse");
+    const pulse = await screen.findByTestId("now-playing-pulse");
     expect(pulse.style.color).toContain("var(--neon-fg)");
     const icon = pulse.querySelector("svg");
     expect(icon).toBeTruthy();
     expect(icon.getAttribute("fill")).toBe("currentColor");
   });
 
-  it("las tarjetas son planas, sin blur ni degradado", () => {
+  it("las tarjetas son planas, sin blur ni degradado", async () => {
     renderHome({ history: [song("a")] });
-    const card = screen.getAllByTestId("feed-card")[0];
+    const card = (await screen.findAllByTestId("feed-card"))[0];
     expect(card).toBeTruthy();
     expect(card.style.background).not.toContain("gradient");
     expect(card.style.backdropFilter ?? "").toBe("");
   });
 
-  it("las tarjetas blindan el scroll: sin content-visibility, transition ni transform", () => {
+  it("las tarjetas blindan el scroll: sin content-visibility, transition ni transform", async () => {
     renderHome({ history: [song("a"), song("b")] });
-    const card = screen.getAllByTestId("feed-card")[0];
+    const card = (await screen.findAllByTestId("feed-card"))[0];
     expect(card).toHaveClass("ow-card");
     expect(card.style.contentVisibility ?? "").toBe("");
     expect(card.style.transition ?? "").toBe("");
-    const baseBg = card.style.background;
-    fireEvent.mouseEnter(card);
-    expect(card.style.background).not.toBe(baseBg);
+    // Hover por CSS con variables (sin handlers JS que muten estilos)
+    const baseBg = card.style.getPropertyValue("--ow-card-bg");
+    const hoverBg = card.style.getPropertyValue("--ow-card-hover-bg");
+    expect(baseBg).toBeTruthy();
+    expect(hoverBg).not.toBe(baseBg);
     expect(card.style.transform ?? "").toBe("");
-    fireEvent.mouseLeave(card);
-    expect(card.style.transform ?? "").toBe("");
+    expect(card.style.background ?? "").toBe("");
   });
 
-  it("la banda desactiva el anclaje de scroll y las portadas cargan anticipadas", () => {
+  it("la banda desactiva el anclaje de scroll y las portadas cargan anticipadas", async () => {
     renderHome({ history: [song("a")] });
-    const shelf = screen.getByTestId("grid-recents");
+    const shelf = await screen.findByTestId("grid-recents");
     expect(shelf.style.overflowAnchor).toBe("none");
     const cover = shelf.querySelector('[data-testid="music-cover"]');
     expect(cover).toBeTruthy();
@@ -344,10 +395,10 @@ describe("HomeView", () => {
 // Bandas horizontales (shelves) — el inicio en filas con scroll-x
 
 describe("HomeView — bandas horizontales", () => {
-  it("cada sección es una banda con scroll-x, sin wrap (fila única)", () => {
+  it("cada sección es una banda con scroll-x, sin wrap (fila única)", async () => {
     const history = Array.from({ length: 12 }, (_, i) => song(`${i}`));
     renderHome({ history });
-    const shelf = screen.getByTestId("grid-recents");
+    const shelf = await screen.findByTestId("grid-recents");
     expect(shelf.style.display).toBe("flex");
     expect(shelf.style.overflowX).toBe("auto");
     expect(shelf.style.overflowY).toBe("hidden");
@@ -357,9 +408,7 @@ describe("HomeView — bandas horizontales", () => {
     expect(shelf.children).toHaveLength(12);
   });
 
-  it("remonta la banda cuando el feed sustituye el fallback (WebKitGTK 2.54)", async () => {
-    // WebKitGTK 2.54 no repinta las tarjetas nuevas si el scroller ya existía
-    // con otra lista; la banda se remonta con una key distinta.
+  it("no pinta cards de respaldo mientras /home/for-you carga (sin recarga)", async () => {
     let resolver;
     const pendiente = new Promise((resolve) => {
       resolver = resolve;
@@ -371,8 +420,10 @@ describe("HomeView — bandas horizontales", () => {
     const history = Array.from({ length: 20 }, (_, i) => song(`${i}`));
     renderHome({ history });
 
-    const antes = screen.getByTestId("grid-for-you");
-    expect(antes.children).toHaveLength(2); // fallback: 2 fuera de Recientes
+    // Para ti está cargando: esqueleto, ninguna card que luego se sustituya
+    expect(screen.getByTestId("skeleton-for-you")).toBeInTheDocument();
+    expect(screen.queryByTestId("grid-for-you")).not.toBeInTheDocument();
+    expect(screen.queryByText("Song 18")).not.toBeInTheDocument();
 
     await act(async () => {
       resolver({ results: [song("n1"), song("n2"), song("n3")] });
@@ -382,14 +433,40 @@ describe("HomeView — bandas horizontales", () => {
     await waitFor(() =>
       expect(within(screen.getByTestId("grid-for-you")).getByText("Song n1")).toBeInTheDocument(),
     );
-    const despues = screen.getByTestId("grid-for-you");
-    expect(despues).not.toBe(antes);
-    expect(despues.children).toHaveLength(3);
+    const grid = screen.getByTestId("grid-for-you");
+    expect(grid.children).toHaveLength(3);
+    expect(screen.queryByTestId("skeleton-for-you")).not.toBeInTheDocument();
   });
 
-  it("las tarjetas llevan ancho fijo para que la fila haga scroll", () => {
+  it("resolver una sección no remonta las bandas ya montadas", async () => {
+    let resolver;
+    const pendiente = new Promise((resolve) => {
+      resolver = resolve;
+    });
+    api.get.mockImplementation((path) =>
+      path.startsWith("/home/for-you") ? pendiente : Promise.resolve({ results: [] }),
+    );
+    const history = [song("a"), song("b")];
+    renderHome({ history });
+
+    const recentsAntes = await screen.findByTestId("grid-recents");
+    expect(within(recentsAntes).getByText("Song a")).toBeInTheDocument();
+
+    await act(async () => {
+      resolver({ results: [song("fy1")] });
+      await pendiente;
+    });
+    await waitFor(() =>
+      expect(within(screen.getByTestId("grid-for-you")).getByText("Song fy1")).toBeInTheDocument(),
+    );
+    // La banda de Recientes conserva exactamente el mismo nodo (sin key que
+    // cambie ni desmontaje/remontaje por la llegada de otra sección).
+    expect(screen.getByTestId("grid-recents")).toBe(recentsAntes);
+  });
+
+  it("las tarjetas llevan ancho fijo para que la fila haga scroll", async () => {
     renderHome({ history: [song("a"), song("b")] });
-    const shelf = screen.getByTestId("grid-recents");
+    const shelf = await screen.findByTestId("grid-recents");
     expect(shelf.children.length).toBeGreaterThan(0);
     for (const card of shelf.children) {
       expect(card.style.width).toBe("180px");
@@ -402,7 +479,7 @@ describe("HomeView — bandas horizontales", () => {
     const downloads = [song("dl1", { downloaded: true, coverLocal: "/music/covers/dl1.jpg" })];
     renderHome({ downloads });
 
-    expect(await screen.findByText("Song dl1")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("Song dl1")).toBeInTheDocument());
     const paths = api.get.mock.calls.map((c) => String(c[0]));
     expect(paths.some((p) => p.startsWith("/home/quick-picks"))).toBe(true);
     expect(
@@ -416,15 +493,15 @@ describe("HomeView — bandas horizontales", () => {
     onLineSpy.mockRestore();
   });
 
-  it("arrastrar la banda la scrollea y el gesto NO dispara la canción", () => {
+  it("arrastrar la banda la scrollea y el gesto NO dispara la canción", async () => {
     const playSong = vi.fn();
     const history = Array.from({ length: 8 }, (_, i) => song(`${i}`));
     renderHome({ history, playSong });
-    const shelf = screen.getByTestId("grid-recents");
+    const shelf = await screen.findByTestId("grid-recents");
 
     fireEvent.mouseDown(shelf, { button: 0, clientX: 500 });
     fireEvent.mouseMove(window, { clientX: 300, buttons: 1 }); // dx = -200
-    expect(shelf.scrollLeft).toBe(200);
+    await waitFor(() => expect(shelf.scrollLeft).toBe(200));
     fireEvent.mouseUp(window);
 
     // El click que cierra el arrastre queda suprimido (no reproduce)

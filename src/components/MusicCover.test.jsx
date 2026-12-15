@@ -42,16 +42,20 @@ describe("MusicCover", () => {
 
   // Googleusercontent URLs
 
-  it("should generate 5 resolution sizes for googleusercontent", () => {
+  it("elige una resolución acorde al tamaño visible (576px para una card de 176px)", () => {
     const { container } = render(
       <MusicCover src="https://lh3.googleusercontent.com/abc=h120" alt="" />,
     );
     const imgs = container.querySelectorAll("img");
     expect(imgs.length).toBeGreaterThanOrEqual(1);
-    // Main image starts at the largest size (2048)
     const mainImg = container.querySelector("img:not([aria-hidden])");
     expect(mainImg).toBeInTheDocument();
-    expect(mainImg.src).toContain("w2048");
+    expect(mainImg.src).toContain("w576");
+    // Para portadas grandes sí sube de resolución
+    const { container: big } = render(
+      <MusicCover src="https://lh3.googleusercontent.com/abc=h120" alt="" displaySize={400} />,
+    );
+    expect(big.querySelector("img:not([aria-hidden])").src).toContain("w1200");
   });
 
   it("should generate srcset with 5 google sizes", () => {
@@ -85,16 +89,16 @@ describe("MusicCover", () => {
     const { container } = render(
       <MusicCover src="https://lh3.googleusercontent.com/abc=h120" alt="" />,
     );
-    // Initially uses the largest size (2048)
+    // Empieza por la resolución adecuada (576px para 176px visibles)
     let img = container.querySelector("img:not([aria-hidden])");
-    expect(img.src).toContain("w2048");
+    expect(img.src).toContain("w576");
 
     // Cadena de fallback completa
     //    Ciclo: error directo → proxy → error proxy → siguiente tamaño
-    //    5 tamaños: w2048, w1200, w576, w226, w120 = 5 ciclos = 10 errores
+    //    5 tamaños: 576 → 226 → 120 → 2048 → 1200 = 5 ciclos = 10 errores
     //    Después: fallback icon
 
-    const expectedSizes = ["w2048", "w1200", "w576", "w226", "w120"];
+    const expectedSizes = ["w576", "w226", "w120", "w2048", "w1200"];
 
     for (let i = 0; i < expectedSizes.length; i++) {
       // Primer error: intentar proxy
@@ -121,10 +125,10 @@ describe("MusicCover", () => {
     fireEvent.error(img1);
     const img2 = container.querySelector("img:not([aria-hidden])");
     expect(img2.src).toContain("/thumbnail-proxy");
-    // Error en proxy → NO fallback, sino siguiente tamaño (w1200)
+    // Error en proxy → NO fallback, sino siguiente tamaño (w226)
     fireEvent.error(img2);
     const img3 = container.querySelector("img:not([aria-hidden])");
-    expect(img3.src).toContain("w1200");
+    expect(img3.src).toContain("w226");
   });
 
   it("should set sizes attribute based on displaySize prop", () => {
@@ -151,9 +155,14 @@ describe("MusicCover", () => {
     );
     const mainImg = container.querySelector("img:not([aria-hidden])");
     expect(mainImg).toBeInTheDocument();
-    // Should use maxresdefault (the largest) first
-    expect(mainImg.src).toContain("maxresdefault.jpg");
+    // 176px visibles → 480px (hqdefault), no 1280px
+    expect(mainImg.src).toContain("hqdefault.jpg");
     expect(mainImg.src).toContain("test123");
+    // Portada grande → maxresdefault
+    const { container: big } = render(
+      <MusicCover src="https://i.ytimg.com/vi/test123/hqdefault.jpg" alt="" displaySize={700} />,
+    );
+    expect(big.querySelector("img:not([aria-hidden])").src).toContain("maxresdefault.jpg");
   });
 
   it("should generate YouTube srcset with 4 sizes", () => {
@@ -255,6 +264,57 @@ describe("MusicCover", () => {
     const img = container.querySelector("img.ow-cover-img");
     expect(img).toBeInTheDocument();
     expect(img.getAttribute("loading")).toBe("eager");
+  });
+
+  it("en una portada pequeña (72px) elige 226px, no 120px ni 2048px", () => {
+    const { container } = render(
+      <MusicCover src="https://lh3.googleusercontent.com/abc=h120" alt="" displaySize={72} />,
+    );
+    const mainImg = container.querySelector("img:not([aria-hidden])");
+    expect(mainImg.src).toContain("w226");
+  });
+
+  it("una canción descargada usa la portada local sin srcset remoto", () => {
+    const thumbnails = [
+      {
+        url: "http://127.0.0.1:8765/music/covers/abc.jpg",
+        width: 4096,
+        height: 4096,
+        local: true,
+      },
+      { url: "https://lh3.googleusercontent.com/abc=h120", width: 2048, height: 2048 },
+      { url: "https://lh3.googleusercontent.com/abc=w576-h576-l90-rj", width: 576, height: 576 },
+    ];
+    const { container } = render(
+      <MusicCover thumbnails={thumbnails} alt="Local" displaySize={200} />,
+    );
+    const mainImg = container.querySelector("img:not([aria-hidden])");
+    expect(mainImg.src).toBe("http://127.0.0.1:8765/music/covers/abc.jpg");
+    expect(mainImg).not.toHaveAttribute("srcset");
+    // No se pide una remota pequeña solo para el placeholder si ya hay local
+    expect(container.querySelector("img.ow-cover-blur")).toBeNull();
+  });
+
+  it("la portada principal nunca se oculta por estado (imagen en caché visible)", () => {
+    const { container } = render(
+      <MusicCover
+        src="https://lh3.googleusercontent.com/abc=h120"
+        alt="Cacheada"
+        displaySize={200}
+      />,
+    );
+    const img = container.querySelector("img.ow-cover-img");
+    expect(img).toBeInTheDocument();
+    expect(img.style.opacity).not.toBe("0");
+    expect(img.style.visibility ?? "").not.toBe("hidden");
+    // El placeholder ligero queda detrás, sin filter blur inline
+    const placeholder = container.querySelector("img.ow-cover-blur");
+    expect(placeholder).toBeInTheDocument();
+    expect(placeholder.style.filter ?? "").toBe("");
+    expect(placeholder.style.transform ?? "").toBe("");
+    // Aunque llegue load, no se vuelve a ocultar
+    fireEvent.load(img);
+    expect(img.style.opacity).not.toBe("0");
   });
 
   // Custom displaySize and style

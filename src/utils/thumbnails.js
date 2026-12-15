@@ -104,7 +104,10 @@ export function withLocalCover(song) {
   if (thumbs.some((t) => t?.url === localUrl)) return song;
   return {
     ...song,
-    thumbnails: [{ url: localUrl, width: LOCAL_THUMB_WIDTH, height: LOCAL_THUMB_WIDTH }, ...thumbs],
+    thumbnails: [
+      { url: localUrl, width: LOCAL_THUMB_WIDTH, height: LOCAL_THUMB_WIDTH, local: true },
+      ...thumbs,
+    ],
   };
 }
 
@@ -197,6 +200,35 @@ export function withHDThumbnails(song) {
 }
 
 // Consumo en UI (MusicCover)
+
+/**
+ * Candidatos de portada con su ancho, ordenados de mayor a menor.
+ * Misma lógica que getCoverSources pero conserva los anchos para que el
+ * componente elija una resolución acorde al tamaño real de la card (evita
+ * bajar 2048×2048 en tarjetas de 180 px).
+ */
+export function getCoverCandidates({ thumbnails, src } = {}) {
+  if (Array.isArray(thumbnails) && thumbnails.length) {
+    const list = thumbnails
+      .filter((t) => t && t.url)
+      .map((t) => ({
+        url: t.url,
+        width: t.width || 0,
+        local: Boolean(t.local || /\/music\/covers\//.test(t.url)),
+      }));
+    // La portada local (canción descargada) manda siempre: es la única que
+    // existe sin conexión y evita pedir antes una remota que va a fallar.
+    const locales = list.filter((c) => c.local);
+    const remotas = list.filter((c) => !c.local).sort((a, b) => (b.width || 0) - (a.width || 0));
+    return [...locales, ...remotas];
+  }
+  if (!src) return [];
+  const generated = generateThumbsHD(src, null);
+  if (!generated) return [{ url: src, width: 0 }];
+  return [...generated]
+    .map((t) => ({ url: t.url, width: t.width || 0 }))
+    .sort((a, b) => (b.width || 0) - (a.width || 0));
+}
 
 /**
  * Calcula las fuentes de una portada para pintar <img srcSet> con blur

@@ -8,6 +8,10 @@ import { useEffect, useRef } from "react";
  * la rueda del ratón sigue scrolleando la página en vertical; shift+rueda y
  * trackpad ya van en horizontal nativos).
  *
+ * El scrollLeft se agrupa por frame con requestAnimationFrame: varios
+ * mousemove en el mismo frame solo provocan un scroll/pintado (antes cada
+ * evento escribía scrollLeft y disparaba layout/paint de más en WebKitGTK).
+ *
  * Detalles que evitan regresiones:
  *  - Umbral de 5 px: un click normal (con su micro-movimiento) no se convierte
  *    en arrastre ni deja de activar la tarjeta.
@@ -27,22 +31,46 @@ const DRAG_THRESHOLD_PX = 5;
 
 export function useDragScroll() {
   const ref = useRef(null);
-  const state = useRef({ active: false, startX: 0, startScroll: 0, moved: false });
+  const state = useRef({
+    active: false,
+    startX: 0,
+    startScroll: 0,
+    moved: false,
+    raf: null,
+    pendingLeft: null,
+  });
 
   useEffect(() => {
+    const el = ref.current;
+    const s = state.current;
+    if (!el) return undefined;
+
+    const cancelarFrame = () => {
+      if (s.raf !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(s.raf);
+      }
+      s.raf = null;
+    };
+
+    const aplicarPendiente = () => {
+      if (s.pendingLeft === null) return;
+      el.scrollLeft = s.pendingLeft;
+      s.pendingLeft = null;
+    };
+
     // Cierra el arrastre sin tocar `moved`: si el mouseup se perdió, el
     // click de cierre tampoco llegará y el siguiente mousedown lo resetea.
+    // Aplica el último desplazamiento pendiente para no perder el gesto.
     const terminar = () => {
-      const s = state.current;
       if (!s.active) return;
+      cancelarFrame();
+      aplicarPendiente();
       s.active = false;
-      ref.current?.classList.remove("is-dragging");
+      el.classList.remove("is-dragging");
     };
 
     const onMove = (e) => {
-      const s = state.current;
-      const el = ref.current;
-      if (!s.active || !el) return;
+      if (!s.active) return;
       // Soltar fuera de la ventana (o perder el foco) no siempre entrega el
       // mouseup: sin este chequeo la banda seguiría scrolleando con solo
       // mover el ratón y el cursor se quedaría en grabbing. `buttons` es la
@@ -57,7 +85,17 @@ export function useDragScroll() {
       s.moved = true;
       // startScroll se congela en el mousedown: el delta se mide contra el
       // origen, no contra el último frame (acumula sin deriva).
-      el.scrollLeft = s.startScroll - dx;
+      s.pendingLeft = s.startScroll - dx;
+      if (s.raf !== null) return;
+      if (typeof requestAnimationFrame !== "function") {
+        aplicarPendiente();
+        return;
+      }
+      s.raf = requestAnimationFrame(() => {
+        s.raf = null;
+        if (!s.active) return;
+        aplicarPendiente();
+      });
     };
 
     window.addEventListener("mousemove", onMove);
@@ -67,6 +105,10 @@ export function useDragScroll() {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", terminar);
       window.removeEventListener("blur", terminar);
+      cancelarFrame();
+      s.active = false;
+      s.pendingLeft = null;
+      el.classList.remove("is-dragging");
     };
   }, []);
 
@@ -88,6 +130,7 @@ export function useDragScroll() {
     s.active = true;
     s.startX = e.clientX;
     s.startScroll = el.scrollLeft;
+    s.pendingLeft = null;
     el.classList.add("is-dragging");
   };
 

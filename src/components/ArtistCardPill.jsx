@@ -20,6 +20,10 @@ export default React.memo(function ArtistCardPill({
       onClick={onClick}
       style={{
         ...ANIMATIONS.fadeSlideUp(animationDelay),
+        "--ow-card-bg": leaveBackground,
+        "--ow-card-hover-bg": GLASS.cardHover.background,
+        "--ow-card-border": leaveBorder,
+        "--ow-card-hover-border": GLASS.cardHover.borderColor,
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
@@ -29,21 +33,12 @@ export default React.memo(function ArtistCardPill({
         padding: "8px",
         borderRadius: RADIUS.card,
       }}
-      onMouseEnter={(e) => {
-        e.currentTarget.style.background = GLASS.cardHover.background;
-        e.currentTarget.style.borderColor = GLASS.cardHover.borderColor;
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.background = leaveBackground;
-        e.currentTarget.style.borderColor = leaveBorder;
-      }}
     >
       <div style={LAYOUTS.circularCover("72px")}>
         <MusicCover
           src={artist.thumbnail}
           displaySize={80}
           alt={artist.name}
-          eager
           style={{ width: "72px", height: "72px" }}
         />
       </div>

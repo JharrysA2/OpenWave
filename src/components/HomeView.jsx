@@ -41,10 +41,13 @@ const getGreetingIcon = () => {
 /**
  * Feed de la home desde el backend (4 endpoints en paralelo).
  *
- * Cada sección se rellena cuando su endpoint responde; si falla, la sección
- * usa su fallback (historial) o directamente se omite — un endpoint caído
- * nunca rompe la home. `settled` distingue "cargando" de "vacío de verdad"
- * para no parpadear el estado vacío mientras viajan las peticiones.
+ * Cada sección tiene su propio estado (loading → ready/failed): mientras
+ * carga se muestra su esqueleto, y las cards definitivas se pintan una sola
+ * vez cuando responde. Un fallo definitivo (reintentos agotados) o arrancar
+ * sin conexión habilita el fallback local (historial/descargas) o la omite;
+ * nunca se pintan cards de fallback que luego se sustituyan por las reales.
+ * `settled` distingue "cargando" de "vacío de verdad" para no parpadear el
+ * estado vacío mientras viajan las peticiones.
  *
  * Reintentos: en el primer arranque el backend está en frío y /trending,
  * /home/for-you y /home/albums tardan más de 10 s (timeout de api.get); sin
@@ -53,8 +56,24 @@ const getGreetingIcon = () => {
  */
 const RETRY_DELAYS_MS = [5_000, 10_000, 20_000];
 
+function initialFeedStatus() {
+  const offline =
+    typeof navigator !== "undefined" &&
+    typeof navigator.onLine === "boolean" &&
+    navigator.onLine === false;
+  // Las secciones de red no existen sin internet: se dan por fallidas desde
+  // el primer render para no mostrar esqueletos que nunca se van a llenar.
+  return {
+    recents: "loading",
+    forYou: offline ? "failed" : "loading",
+    trending: offline ? "failed" : "loading",
+    albums: offline ? "failed" : "loading",
+  };
+}
+
 function useHomeFeed() {
   const [feed, setFeed] = React.useState({});
+  const [feedStatus, setFeedStatus] = React.useState(initialFeedStatus);
   const [settled, setSettled] = React.useState(false);
 
   React.useEffect(() => {
@@ -70,29 +89,51 @@ function useHomeFeed() {
       });
     const country = (navigator.language || "es").split("-")[1] || "GT";
     const offline = () => typeof navigator !== "undefined" && navigator.onLine === false;
+    const marcar = (key, estado) => {
+      if (!alive) return;
+      setFeedStatus((prev) => (prev[key] === estado ? prev : { ...prev, [key]: estado }));
+    };
     const load = async (key, path, needsNet = false) => {
       // Sin conexión solo se pide lo local (/home/quick-picks): las fuentes
       // de YouTube (Para ti, Tendencias, Álbumes) se omiten al instante en vez
       // de encadenar timeouts/reintentos; el historial/descargas locales
       // cubren sus secciones.
-      if (needsNet && offline()) return;
+      if (needsNet && offline()) {
+        marcar(key, "failed");
+        return;
+      }
       for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
         if (attempt > 0) {
           await wait(RETRY_DELAYS_MS[attempt - 1]);
           if (!alive) return;
         }
-        if (needsNet && offline()) return;
+        if (needsNet && offline()) {
+          marcar(key, "failed");
+          return;
+        }
         try {
           const data = await api.get(path);
           const items = Array.isArray(data?.results) ? data.results : [];
           if (alive && items.length > 0) {
             setFeed((prev) => ({ ...prev, [key]: items }));
           }
-          return; // respuesta definitiva (con datos o vacía)
+          // Respuesta definitiva (con datos o vacía): la sección ya no está
+          // cargando; si vino vacía, Home usa el respaldo local UNA vez.
+          marcar(key, "ready");
+          return;
         } catch {
-          // timeout (backend en frío) u error → reintenta
+          // Sin conexión no tiene sentido encadenar reintentos del endpoint
+          // local: se pasa al respaldo (descargas/historial) de inmediato.
+          if (offline()) {
+            marcar(key, "failed");
+            return;
+          }
+          // Error/timeout: puede ser el backend en frío. Se mantiene el
+          // esqueleto y se reintenta; el fallback local solo entra cuando se
+          // agotan los reintentos (fallo definitivo) o no hay conexión.
         }
       }
+      marcar(key, "failed");
     };
     Promise.allSettled([
       load("recents", "/home/quick-picks"),
@@ -109,7 +150,15 @@ function useHomeFeed() {
     };
   }, []);
 
-  return { feed, settled };
+  // Todas las claves siempre presentes: evita que un render intermedio deje
+  // una sección «undefined» y provoque parpadeos de esqueleto/contenido.
+  const sections = {
+    recents: feedStatus.recents || "loading",
+    forYou: feedStatus.forYou || "loading",
+    trending: feedStatus.trending || "loading",
+    albums: feedStatus.albums || "loading",
+  };
+  return { feed, sections, settled };
 }
 
 /** Cabecera de sección (h3) con la misma cadencia de animación de siempre. */
@@ -133,19 +182,24 @@ function SectionHeader({ children, delay = 120 }) {
 const SHELF_CARD = "0 0 180px";
 
 /**
- * Firma estable del contenido de una banda.
- *
- * WebKitGTK 2.54 tiene una regresión con los scrollers anidados: cuando una
- * banda ya montada cambia su lista (por ejemplo, el fallback de 2 canciones se
- * sustituye por las 20 del feed), el scroller conserva la capa vieja y las
- * tarjetas nuevas se quedan sin pintar hasta un scroll de la página. Al cambiar
- * la key, React desmonta la banda y crea un scroller nuevo con el tamaño
- * definitivo, que WebKit pinta entero.
+ * Ordena el respaldo local por `lastPlayedAt` descendente, igual que
+ * /home/quick-picks. El historial de /history llega por reproducciones
+ * (`play_count DESC`); sin este orden, Recientes cambiaba de criterio al caer
+ * al fallback. Si no hay fechas, conserva el orden recibido.
  */
-function firmaBanda(items) {
+function ordenarPorReciente(items) {
+  if (!Array.isArray(items) || items.length < 2) return Array.isArray(items) ? items : [];
   return items
-    .map((item) => item.videoId || item.browseId || item.id || item.title || "")
-    .join("|");
+    .map((item, index) => {
+      const raw = item?.lastPlayedAt ?? item?.last_played_at ?? "";
+      const t = typeof raw === "number" ? raw : Date.parse(raw || "");
+      return { item, index, t: Number.isFinite(t) ? t : -Infinity };
+    })
+    .sort((a, b) => {
+      if (a.t !== b.t) return b.t > a.t ? 1 : -1;
+      return a.index - b.index;
+    })
+    .map(({ item }) => item);
 }
 
 /**
@@ -186,6 +240,67 @@ function Shelf({ testid, children }) {
   );
 }
 
+/** Sección en carga: hueso de cabecera + banda de esqueletos con la
+ *  misma geometría que Shelf. No pinta títulos que luego cambien/desaparezcan. */
+function SkeletonShelf({ testid }) {
+  return (
+    <div data-testid={testid}>
+      <div style={{ marginBottom: SPACING.gap.wide }}>
+        <div className="skeleton" style={{ width: "96px", height: "12px", borderRadius: "6px" }} />
+      </div>
+      <div
+        className="home-shelf"
+        style={{
+          display: "flex",
+          gap: SPACING.card.gap,
+          overflowX: "hidden",
+          overflowY: "hidden",
+          overflowAnchor: "none",
+          padding: "20px 6px 16px 0",
+          marginTop: "-20px",
+          marginBottom: "12px",
+        }}
+      >
+        {Array.from({ length: 7 }).map((_, i) => (
+          <div
+            key={i}
+            style={{
+              width: "180px",
+              flex: SHELF_CARD,
+              borderRadius: RADIUS.default,
+              overflow: "hidden",
+              background: COLORS.surfaceCard,
+              border: `1px solid ${COLORS.borderSubtle}`,
+            }}
+          >
+            <div
+              className="skeleton"
+              style={{ width: "100%", aspectRatio: "1", borderRadius: 0 }}
+            />
+            <div
+              style={{
+                padding: "10px 12px 12px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "6px",
+              }}
+            >
+              <div
+                className="skeleton"
+                style={{ width: "72%", height: "12px", borderRadius: "6px" }}
+              />
+              <div
+                className="skeleton"
+                style={{ width: "48%", height: "10px", borderRadius: "6px" }}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /**
  * Tarjeta de la rejilla: canción, álbum o cualquier entidad con cover.
  * Estilo congelado: sin backdrop-filter por tarjeta (regresión de GPU),
@@ -215,29 +330,19 @@ function FeedCard({
         // criterio que LibraryCard): sobre la rejilla plana era imperceptible.
         backdropFilter: undefined,
         WebkitBackdropFilter: undefined,
-        // Sin contorno: cristal del player bar y las esquinas redondeadas de
-        // siempre. Sin transition ni transform en hover: durante el scroll de
-        // las bandas WebKitGTK 2.54 creaba capas por tarjeta y dejaba frames
-        // viejos/cortados; el hover cambia solo el fondo, sin capa nueva.
-        background: isPlaying ? withAlpha(accentColor, "22") : COLORS.surfaceCard,
+        // Hover por CSS (:hover en index.html) con variables: sin handlers JS,
+        // sin transition ni transform por tarjeta durante el scroll.
+        "--ow-card-bg": isPlaying ? withAlpha(accentColor, "22") : COLORS.surfaceCard,
+        "--ow-card-hover-bg": isPlaying ? withAlpha(accentColor, "2e") : COLORS.surfaceCardHover,
+        "--ow-card-border": COLORS.borderSubtle,
+        "--ow-card-hover-border": COLORS.borderSubtle,
         borderRadius: RADIUS.default,
         cursor: "pointer",
-        border: `1px solid ${COLORS.borderSubtle}`,
         boxShadow: cardShadow,
         position: "relative",
         // Banda horizontal: ancho fijo por tarjeta (la fila hace scroll-x).
         width: "180px",
         flex: SHELF_CARD,
-      }}
-      onMouseEnter={(e) => {
-        e.currentTarget.style.background = isPlaying
-          ? withAlpha(accentColor, "2e")
-          : COLORS.surfaceCardHover;
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.background = isPlaying
-          ? withAlpha(accentColor, "22")
-          : COLORS.surfaceCard;
       }}
     >
       <div
@@ -252,7 +357,7 @@ function FeedCard({
           src={item.thumbnail}
           displaySize={200}
           alt={item.title}
-          eager
+          eager={index < 8}
           style={{ width: "100%", aspectRatio: "1" }}
         />
         {/* Indicador de reproducción en esquina inferior derecha (canciones) */}
@@ -367,8 +472,10 @@ function PlaylistCard({ playlist, index, accentColor, onClick }) {
         ...ANIMATIONS.fadeSlideUp(160 + Math.min(index, 10) * 45),
         backdropFilter: undefined,
         WebkitBackdropFilter: undefined,
-        background: COLORS.surfaceCard,
-        border: `1px solid ${COLORS.borderSubtle}`,
+        "--ow-card-bg": COLORS.surfaceCard,
+        "--ow-card-hover-bg": COLORS.surfaceCardHover,
+        "--ow-card-border": COLORS.borderSubtle,
+        "--ow-card-hover-border": COLORS.borderSubtle,
         boxShadow: cardShadow,
         borderRadius: RADIUS.default,
         cursor: "pointer",
@@ -376,12 +483,6 @@ function PlaylistCard({ playlist, index, accentColor, onClick }) {
         // Mismo ancho fijo que FeedCard: caben en la banda con scroll-x.
         width: "180px",
         flex: SHELF_CARD,
-      }}
-      onMouseEnter={(e) => {
-        e.currentTarget.style.background = COLORS.surfaceCardHover;
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.background = COLORS.surfaceCard;
       }}
     >
       <div
@@ -397,7 +498,7 @@ function PlaylistCard({ playlist, index, accentColor, onClick }) {
           <img
             src={cover}
             alt=""
-            loading="eager"
+            loading={index < 8 ? "eager" : "lazy"}
             decoding="async"
             style={{ width: "100%", height: "100%", objectFit: "cover" }}
           />
@@ -470,24 +571,46 @@ export default function HomeView({
   errorCode,
   onRetry,
 }) {
-  const { feed, settled } = useHomeFeed();
+  const { feed, sections, settled } = useHomeFeed();
 
-  // Secciones (rejilla apilada): endpoints con fallback a historial/descargas
-  const baseRecents = history.length > 0 ? history : downloads;
-  const recentsItems = (feed.recents || baseRecents.slice(0, LIMITS.recents)).slice(
-    0,
-    LIMITS.recents,
+  // Mientras una sección carga NO se pintan cards de respaldo que luego se
+  // sustituirían: se muestra su esqueleto y las cards aparecen una sola vez.
+  const recentsLoading = sections.recents === "loading";
+  const forYouLoading = sections.forYou === "loading";
+  const trendingLoading = sections.trending === "loading";
+  const albumsLoading = sections.albums === "loading";
+
+  // Secciones (rejilla apilada): datos reales o respaldo local solo cuando el
+  // endpoint ya terminó (vacío o fallo definitivo/offline).
+  const baseRecents = React.useMemo(
+    () => ordenarPorReciente(history.length > 0 ? history : downloads),
+    [history, downloads],
   );
-  // Fallback de "Para ti": historial que no se ve ya en Recientes.
-  const recentsIds = new Set(recentsItems.map((s) => s.videoId).filter(Boolean));
-  const forYouFallback = baseRecents
-    .filter((s) => !recentsIds.has(s.videoId))
-    .slice(0, LIMITS.forYou);
-  const forYouItems = (feed.forYou || forYouFallback).slice(0, LIMITS.forYou);
+  const recentsItems = React.useMemo(
+    () =>
+      (feed.recents || (recentsLoading ? [] : baseRecents.slice(0, LIMITS.recents))).slice(
+        0,
+        LIMITS.recents,
+      ),
+    [feed.recents, recentsLoading, baseRecents],
+  );
+  // Fallback de "Para ti": historial/descargas que no se ven ya en Recientes.
+  const forYouItems = React.useMemo(() => {
+    if (feed.forYou) return feed.forYou.slice(0, LIMITS.forYou);
+    if (forYouLoading) return [];
+    const recentsIds = new Set(recentsItems.map((s) => s.videoId).filter(Boolean));
+    return baseRecents.filter((s) => !recentsIds.has(s.videoId)).slice(0, LIMITS.forYou);
+  }, [feed.forYou, forYouLoading, recentsItems, baseRecents]);
   // Tendencias y Álbumes: sin fallback de historial — si el endpoint falla,
   // la sección no se pinta (nada de mezclar señas ajenas).
-  const trendingItems = (feed.trending || []).slice(0, LIMITS.trending);
-  const albumItems = (feed.albums || []).slice(0, LIMITS.albums);
+  const trendingItems = React.useMemo(
+    () => (feed.trending || []).slice(0, LIMITS.trending),
+    [feed.trending],
+  );
+  const albumItems = React.useMemo(
+    () => (feed.albums || []).slice(0, LIMITS.albums),
+    [feed.albums],
+  );
 
   const hasAnyContent =
     recentsItems.length +
@@ -599,18 +722,12 @@ export default function HomeView({
         </div>
       )}
 
-      {/* Skeleton — home vacía pero el feed todavía viaja (sin parpadeos) */}
-      {status === "ready" && !hasAnyContent && !settled && (
-        <div style={{ ...ANIMATIONS.fadeIn(100) }}>
-          <SkeletonGrid count={6} />
-        </div>
-      )}
-
       {/* ── 1) Recientes — cronológico real (quick-picks), fallback historial */}
-      {status === "ready" && recentsItems.length > 0 && (
+      {status === "ready" && recentsLoading && <SkeletonShelf testid="skeleton-recents" />}
+      {status === "ready" && !recentsLoading && recentsItems.length > 0 && (
         <>
           <SectionHeader delay={120}>Recientes</SectionHeader>
-          <Shelf testid="grid-recents" key={firmaBanda(recentsItems)}>
+          <Shelf testid="grid-recents">
             {recentsItems.map((song, i) => (
               <FeedCard
                 key={song.videoId || `r-${i}`}
@@ -629,10 +746,11 @@ export default function HomeView({
       )}
 
       {/* 2) Para ti — mix del backend, fallback historial */}
-      {status === "ready" && forYouItems.length > 0 && (
+      {status === "ready" && forYouLoading && <SkeletonShelf testid="skeleton-for-you" />}
+      {status === "ready" && !forYouLoading && forYouItems.length > 0 && (
         <>
           <SectionHeader delay={300}>Para ti</SectionHeader>
-          <Shelf testid="grid-for-you" key={firmaBanda(forYouItems)}>
+          <Shelf testid="grid-for-you">
             {forYouItems.map((song, i) => (
               <FeedCard
                 key={song.videoId || `f-${i}`}
@@ -651,10 +769,11 @@ export default function HomeView({
       )}
 
       {/* 3) Tendencias — charts del país del sistema */}
-      {status === "ready" && trendingItems.length > 0 && (
+      {status === "ready" && trendingLoading && <SkeletonShelf testid="skeleton-trending" />}
+      {status === "ready" && !trendingLoading && trendingItems.length > 0 && (
         <>
           <SectionHeader delay={360}>Tendencias</SectionHeader>
-          <Shelf testid="grid-trending" key={firmaBanda(trendingItems)}>
+          <Shelf testid="grid-trending">
             {trendingItems.map((song, i) => (
               <FeedCard
                 key={song.videoId || `t-${i}`}
@@ -673,10 +792,11 @@ export default function HomeView({
       )}
 
       {/* 4) Álbumes — de tus artistas más escuchados */}
-      {status === "ready" && albumItems.length > 0 && (
+      {status === "ready" && albumsLoading && <SkeletonShelf testid="skeleton-albums" />}
+      {status === "ready" && !albumsLoading && albumItems.length > 0 && (
         <>
           <SectionHeader delay={420}>Álbumes</SectionHeader>
-          <Shelf testid="grid-albums" key={firmaBanda(albumItems)}>
+          <Shelf testid="grid-albums">
             {albumItems.map((album, i) => (
               <FeedCard
                 key={album.browseId || `a-${i}`}
@@ -689,6 +809,7 @@ export default function HomeView({
                 subtitle={
                   album.year ? `${album.artist} · ${album.year}` : album.artist || album.type
                 }
+                openOptions={openOptions}
               />
             ))}
           </Shelf>
@@ -699,7 +820,7 @@ export default function HomeView({
       {status === "ready" && playlists.length > 0 && (
         <>
           <SectionHeader delay={480}>Tus playlists</SectionHeader>
-          <Shelf testid="grid-playlists" key={firmaBanda(playlists)}>
+          <Shelf testid="grid-playlists">
             {playlists.map((pl, i) => (
               <PlaylistCard
                 key={pl.id || `p-${i}`}

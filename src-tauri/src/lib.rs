@@ -433,26 +433,6 @@ fn reactivar_webview(_window: tauri::WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 
-/// Fuerza un repintado completo del WebView al terminar un scroll. Con la
-/// composición por daños apagada, `queue_draw` recompone el frame entero y
-/// limpia cualquier resto de tiles viejos que deje el scroll de tarjetas.
-#[cfg(target_os = "linux")]
-#[tauri::command]
-fn refrescar_webview(window: tauri::WebviewWindow) -> Result<(), String> {
-    window
-        .with_webview(|platform| {
-            use gtk::prelude::WidgetExt;
-            platform.inner().queue_draw();
-        })
-        .map_err(|error| error.to_string())
-}
-
-#[cfg(not(target_os = "linux"))]
-#[tauri::command]
-fn refrescar_webview(_window: tauri::WebviewWindow) -> Result<(), String> {
-    Ok(())
-}
-
 /// `taskkill /T /F` para matar el árbol de un backend que no responde.
 #[cfg(windows)]
 fn matar_arbol_windows(pid: u32) {
@@ -1088,8 +1068,7 @@ pub fn run() {
         }))
         .invoke_handler(tauri::generate_handler![
             window_environment,
-            reactivar_webview,
-            refrescar_webview
+            reactivar_webview
         ])
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_http::init())

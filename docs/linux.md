@@ -538,7 +538,7 @@ se había retirado y, con la composición por regiones activa, el scroll de las
 tarjetas volvía a quedarse con frames viejos. El player bar conserva su
 cristal normal (`backdrop-filter: blur(10px)` en capa de fondo separada).
 
-**Blindaje del scroll de tarjetas (2026-12-15, tras seguir fallando):**
+**Blindaje del scroll y portadas (2026-12-15):**
 
 - **WebKitGTK/Skia**: además de apagar la composición por daños, se fija
   `WEBKIT_DMABUF_RENDERER_FORCE_SHM=1` antes de crear la ventana para que el
@@ -548,24 +548,39 @@ cristal normal (`backdrop-filter: blur(10px)` en capa de fondo separada).
   deja el renderer sin transporte y baja a pintado CPU completo.
 - **Sin `content-visibility: auto`** en tarjetas ni filas: WebKit no repinta
   de forma fiable los bloques que revela el scroll.
-- **Sin capas por hover**: las cards y filas ya no aplican `transform` ni
+- **Sin capas ni handlers por hover**: las cards y filas no aplican `transform`,
   `transition`/`animation` en Linux (`html.ow-linux .ow-card/.ow-row`); el
-  hover cambia solo fondo/borde. Las portadas de tarjetas cargan anticipadas
-  (`loading="eager"`) y sin placeholder `filter: blur()` ni fundido de
-  opacidad (el flash de fin de animación de Skia 2.54).
+  hover de las cards vive en CSS (`.ow-card` y `.ow-card:hover` con variables
+  `--ow-card-*`), sin handlers JS que muten estilos al cruzar el puntero.
 - **Anclaje de scroll fuera**: `overflow-anchor: none` en Linux evita los
   saltos de scroll cuando el ratón cruza tarjetas.
-- **Guardia de pintado**: `useScrollPaintGuard` marca `html.ow-scrolling`
-  mientras hay scroll (desactiva hover/transiciones de cards) y llama a
-  `refrescar_webview` (`queue_draw` del WebView) como máximo cada 200 ms y al
-  soltar, para recompensar cualquier tile que quede atrás. `scroll-fix.js`
-  ignora los scrollers internos (solo vigila el scroll raíz).
-- Se conserva el remontaje por `key` de las bandas de Inicio (sección C), la
-  retirada de la transición global de `--neon` en `:root` y
-  `reactivar_webview` como recuperación excepcional si el documento queda
-  `hidden` con la ventana visible.
-- El player bar conserva su blur normal (`blur(10px)` en capa aparte) y sus
-  controles siguen fuera de la capa con blur.
+- **Sin guardia de pintado dañina**: se retiraron `useScrollPaintGuard`,
+  `html.ow-scrolling`, el bloqueo de `pointer-events` de las cards durante el
+  scroll y el `queue_draw` periódico (`refrescar_webview`): provocaban saltos
+  de frames en WebKitGTK 2.54. `scroll-fix.js` solo vigila el scroll raíz y
+  `useDragScroll` agrupa el `scrollLeft` por frame con `requestAnimationFrame`
+  (y aplica el último pendiente al soltar). El player bar conserva su blur
+  normal (`blur(10px)` en capa separada) y sus controles siguen fuera de la
+  capa con blur; `reactivar_webview` sigue como recuperación excepcional si el
+  documento queda `hidden` con la ventana visible.
+- **Inicio sin sustitución ni remontaje**: cada sección del feed tiene estado
+  `loading`/`ready`/`failed`; mientras carga pinta un esqueleto con la
+  geometría de la banda y el fallback local (historial/descargas) solo se
+  muestra al agotar los reintentos (fallo definitivo) o sin conexión. El
+  fallback de Recientes se ordena por `lastPlayedAt` igual que
+  `/home/quick-picks`, las bandas no llevan `key` que las remonte y los
+  derivados se memoizan.
+- **Portadas**: `MusicCover` ya no tiene un `useEffect` de montaje que
+  resetee `loaded` tras un `onLoad` en caché (dejaba la imagen en `opacity:0`
+  para siempre) ni condiciona la visibilidad a estado de React; elige la
+  resolución según el tamaño visible (p. ej. 200 px → 576/226, nunca 2048 por
+  defecto), respeta la portada local de canciones descargadas sin `srcset`
+  remoto, carga `eager` solo las primeras cards visibles y deja el resto
+  `lazy`, y usa la miniatura pequeña como placeholder sin `filter: blur()` en
+  Linux.
+- Se conserva la retirada de la transición global de `--neon` en `:root` y las
+  pruebas de regresión de `MusicCover`, `HomeView`, `useDragScroll` y portadas
+  locales.
 
 ### Variables aplicadas por `main.rs`
 

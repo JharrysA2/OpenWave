@@ -1,4 +1,4 @@
-//! Rutas de streaming de audio (Ola B stub).
+//! Rutas de streaming de audio.
 
 use axum::body::Body;
 use axum::extract::{Path, RawQuery, State};
@@ -33,6 +33,15 @@ async fn stream_url(
     require_valid_video_id(&video_id)?;
     let quality = query_param(raw.as_deref(), "quality").unwrap_or_else(|| "standard".into());
     let quality = sanitize_quality(&quality);
+    if quality == "low" {
+        state.streaming().warm_low_quality(&video_id).await?;
+        let base = state.config.api_base();
+        return ok_json(json!({
+            "url": format!("{}/stream/quality/{video_id}", base.trim_end_matches('/')),
+            "headers": {},
+            "duration": 0,
+        }));
+    }
     let resolved = state.streaming().get_audio_url(&video_id, quality).await?;
     ok_json(resolved)
 }
@@ -43,7 +52,13 @@ async fn stream_quality_low(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     require_valid_video_id(&video_id)?;
-    let path = state.streaming().ensure_low_quality(&video_id).await?;
+    let path = state
+        .streaming()
+        .ensure_low_quality(&video_id)
+        .await
+        .map_err(|e| {
+            AppError::bad_gateway(format!("Audio en baja calidad no disponible: {}", e.detail))
+        })?;
     let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
     range_file_response(&path, "audio/mp4", range).await
 }
@@ -74,9 +89,17 @@ async fn stream_play(
     let range_header = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
 
     if quality == "low" {
-        if let Ok(path) = state.streaming().ensure_low_quality(&video_id).await {
-            if path.exists() {
+        match state.streaming().ensure_low_quality(&video_id).await {
+            Ok(path) if path.exists() => {
                 return range_file_response(&path, "audio/mp4", range_header).await;
+            }
+            Ok(_) => {}
+            Err(err) => {
+                tracing::warn!(
+                    "proxy audio {}: baja no disponible ({})",
+                    video_id,
+                    err.detail
+                );
             }
         }
     }
@@ -106,11 +129,18 @@ async fn stream_play(
                 .map_err(|e| AppError::internal(format!("respuesta de stream inválida: {e}")))
         }
         Err(err) => {
+            tracing::warn!(
+                "proxy audio {} upstream falló ({}); yt-dlp",
+                video_id,
+                err.detail
+            );
             let stream = state
                 .streaming()
                 .stream_audio_generator(&video_id, &quality)
                 .await
-                .map_err(|_| err)?;
+                .map_err(|e| {
+                    AppError::bad_gateway(format!("Error al proxear audio: {}", e.detail))
+                })?;
             Response::builder()
                 .status(StatusCode::OK)
                 .header(header::CONTENT_TYPE, "audio/mp4")
@@ -142,6 +172,10 @@ async fn prefetch_stream(
     require_valid_video_id(&video_id)?;
     let quality = query_param(raw.as_deref(), "quality").unwrap_or_else(|| "standard".into());
     let quality = sanitize_quality(&quality);
-    state.streaming().prefetch(&video_id, quality).await?;
+    if quality == "low" {
+        state.streaming().warm_low_quality(&video_id).await?;
+    } else {
+        state.streaming().prefetch(&video_id, quality).await?;
+    }
     Ok(Json(json!({ "ok": true })))
 }

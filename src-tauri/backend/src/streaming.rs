@@ -1,12 +1,13 @@
 //! Streaming de audio: extracción, caché de URLs, proxy Range y calidad baja.
 //!
 //! Decisiones F0:
-//! - La extracción usa yt-dlp standalone con los clientes por defecto y un
-//!   runtime JS (no se fuerzan `tv_embedded`/`android`, obsoletos en
-//!   2026.11.23).
+//! - La extracción usa yt-dlp standalone con el cliente de audio `visionos`
+//!   (URLs directas con rangos) y un runtime JS; si falla, se prueba el
+//!   cliente por defecto como respaldo.
 //! - `reqwest` estándar es el cliente principal para reenviar rangos a
-//!   googlevideo; ante 401/403/404/410 se invalida la URL, se reextrae una vez
-//!   y, como último recurso, `/stream/play` cae a `yt-dlp -o -` con
+//!   googlevideo; ante 401/403/404/410 se invalida la URL, se reextrae hasta
+//!   unas pocas veces (YouTube da 403 intermitentes en URLs frescas) y, como
+//!   último recurso, `/stream/play` cae a `yt-dlp -o -` con
 //!   `Accept-Ranges: none`.
 //! - La calidad «Baja» se sirve desde un M4A local re-codificado con ffmpeg a
 //!   ~64 kb/s, escritura atómica `.part` → rename y poda LRU.
@@ -53,6 +54,9 @@ pub const TRANSCODE_CONCURRENCY: usize = 4;
 pub const IN_FLIGHT_TIMEOUT: Duration = Duration::from_secs(30);
 /// Espera máxima de una petición que se engancha a una transcodificación.
 pub const LOWQ_WAIT_TIMEOUT: Duration = Duration::from_secs(240);
+/// Extracciones frescas máximas tras una URL rechazada por googlevideo: la
+/// URL cacheada más hasta tres refrescos evitan caer al lento `yt-dlp -o -`.
+pub const MAX_URL_REFRESHES: usize = 3;
 
 static LOCAL_CACHE_TMP: AtomicU64 = AtomicU64::new(0);
 
@@ -849,9 +853,9 @@ impl StreamingService for StreamingManager {
         let key = stream_cache_key(video_id, quality);
 
         let mut ultimo_error: Option<AppError> = None;
-        for intento in 0..2 {
-            let force_refresh = intento == 1;
-            if intento == 1 {
+        for intento in 0..=MAX_URL_REFRESHES {
+            let force_refresh = intento > 0;
+            if force_refresh {
                 self.cache_invalidate(&key).await;
             }
             let resolved = match self
@@ -886,15 +890,23 @@ impl StreamingService for StreamingManager {
             match respuesta {
                 Ok(resp) => {
                     let status = resp.status().as_u16();
-                    if matches!(status, 401 | 403 | 404 | 410) && intento == 0 {
-                        tracing::info!(
-                            "proxy audio {}: upstream {} con URL cacheada; refrescando URL",
-                            video_id,
-                            status
-                        );
-                        ultimo_error =
-                            Some(AppError::bad_gateway(format!("upstream HTTP {status}")));
-                        continue;
+                    if matches!(status, 401 | 403 | 404 | 410) {
+                        if intento < MAX_URL_REFRESHES {
+                            tracing::info!(
+                                "proxy audio {}: upstream {} {}; refrescando URL",
+                                video_id,
+                                status,
+                                if intento == 0 {
+                                    "con URL cacheada"
+                                } else {
+                                    "con URL fresca"
+                                }
+                            );
+                            ultimo_error =
+                                Some(AppError::bad_gateway(format!("upstream HTTP {status}")));
+                            continue;
+                        }
+                        return Err(AppError::bad_gateway(format!("upstream HTTP {status}")));
                     }
                     if status >= 400 {
                         return Err(AppError::bad_gateway(format!("upstream HTTP {status}")));
@@ -902,6 +914,7 @@ impl StreamingService for StreamingManager {
 
                     let mut out = BTreeMap::new();
                     for nombre in [
+                        "content-type",
                         "content-length",
                         "content-range",
                         "accept-ranges",
@@ -932,7 +945,7 @@ impl StreamingService for StreamingManager {
                 Err(err) => {
                     let detalle =
                         ytdlp::sanitize_error(&err.to_string(), Some(self.deps.config.as_ref()));
-                    if intento == 0 {
+                    if intento < MAX_URL_REFRESHES {
                         ultimo_error = Some(AppError::bad_gateway(format!("upstream: {detalle}")));
                         continue;
                     }

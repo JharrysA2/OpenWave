@@ -4,8 +4,8 @@
 //! - Se usa el binario standalone `yt-dlp` 2026.11.23 (nunca Python/venv).
 //! - Siempre se invoca con `--ignore-config`, caché dentro del directorio de
 //!   datos de la app y sin `-U`.
-//! - Para los retos JS se prefiere QuickJS-ng (`qjs`/`qjs.exe`) empaquetado o
-//!   configurado; si no está, se cae a `node` o `deno` del sistema.
+//! - Para los retos JS se prefiere Node 22+ del sistema, luego `deno` y por
+//!   último QuickJS-ng (`qjs`/`qjs.exe`) empaquetado o configurado.
 //! - Las cookies son explícitas (`cookies.txt` o copia temporal 0600): no se
 //!   leen navegadores por defecto y yt-dlp nunca recibe el fichero original,
 //!   porque lo reescribe al terminar.
@@ -44,6 +44,10 @@ use crate::utils::require_valid_video_id;
 
 /// Versión standalone pineada por F0.
 pub const YT_DLP_VERSION: &str = "2026.11.23";
+/// Cliente de YouTube para audio: `visionos` expone formatos de audio con
+/// URLs directas y rangos HTTP, y evita la extracción doble del cliente por
+/// defecto (tv + visiónOS + m3u8), bastante más lenta.
+pub const AUDIO_PLAYER_CLIENT: &str = "visionos";
 /// Tope de cookies.txt aceptado (mismo límite que el backend Python).
 pub const MAX_COOKIES_BYTES: usize = 512 * 1024;
 /// Timeout de una extracción de URL (`-J`).
@@ -1161,6 +1165,11 @@ pub fn build_stream_command(
     push_arg(&mut args, "--no-playlist");
     push_arg(&mut args, "--quiet");
     push_arg(&mut args, "--no-warnings");
+    push_arg(&mut args, "--extractor-args");
+    push_arg(
+        &mut args,
+        format!("youtube:player_client={AUDIO_PLAYER_CLIENT};playback_wait=0"),
+    );
     push_arg(&mut args, "-f");
     push_arg(&mut args, format);
     push_arg(&mut args, "-o");
@@ -1185,6 +1194,7 @@ pub fn build_extract_url_command(
     quality: &str,
     cookie_source: Option<&Path>,
     force_ipv4: bool,
+    player_client: Option<&str>,
 ) -> DownloadCommand {
     let cookies = CookieGuard::prepare(config, cookie_source);
     let mut args = base_args(config, paths);
@@ -1193,6 +1203,10 @@ pub fn build_extract_url_command(
     push_arg(&mut args, "--no-progress");
     push_arg(&mut args, "-J");
     push_arg(&mut args, "--skip-download");
+    if let Some(client) = player_client {
+        push_arg(&mut args, "--extractor-args");
+        push_arg(&mut args, format!("youtube:player_client={client}"));
+    }
     push_arg(&mut args, "-f");
     push_arg(&mut args, format_for_quality(quality));
     push_arg(&mut args, "--socket-timeout");
@@ -1213,12 +1227,14 @@ pub fn build_extract_url_command(
     }
 }
 
-/// Escalera de formatos por calidad (misma que el backend Python).
+/// Escalera de formatos por calidad. Se prefieren formatos solo-audio (m4a
+/// AAC u opus webm): el formato 18 (vídeo+audio) devuelve 403 al proxearlo en
+/// muchos vídeos y pesa más.
 pub fn format_for_quality(quality: &str) -> &'static str {
     match quality {
-        "high" => "251/140/18/bestaudio",
-        "low" | "standard" => "18/bestaudio",
-        _ => "18/bestaudio",
+        "high" => "251/140/bestaudio",
+        "low" | "standard" => "140/bestaudio",
+        _ => "140/bestaudio",
     }
 }
 
@@ -1409,9 +1425,17 @@ async fn extract_audio_once(
     quality: &str,
     cookie_source: Option<&Path>,
     force_ipv4: bool,
+    player_client: Option<&str>,
 ) -> Result<ResolvedStream, (String, bool)> {
-    let cmd =
-        build_extract_url_command(config, paths, video_id, quality, cookie_source, force_ipv4);
+    let cmd = build_extract_url_command(
+        config,
+        paths,
+        video_id,
+        quality,
+        cookie_source,
+        force_ipv4,
+        player_client,
+    );
     let _cookies = &cmd.cookies;
     let options = ProcessOptions {
         timeout: EXTRACT_TIMEOUT,
@@ -1474,22 +1498,42 @@ impl YtdlpClient {
         }
 
         let mut errores: Vec<String> = Vec::new();
-        for cookie in fuentes {
-            let cookie_ref = cookie.as_deref();
-            // Intento sin IPv4 forzada; si choca con el bot-check, repetición
-            // única con --force-ipv4.
-            match extract_audio_once(config, &paths, video_id, quality, cookie_ref, false).await {
-                Ok(resolved) => return Ok(resolved),
-                Err((msg, bot)) => {
-                    errores.push(msg);
-                    if bot {
-                        match extract_audio_once(
-                            config, &paths, video_id, quality, cookie_ref, true,
-                        )
-                        .await
-                        {
-                            Ok(resolved) => return Ok(resolved),
-                            Err((msg2, _)) => errores.push(msg2),
+        // Primero visiónOS (rápido y con URLs directas); si la extracción
+        // falla, se prueba el cliente por defecto como respaldo.
+        for player_client in [Some(AUDIO_PLAYER_CLIENT), None] {
+            for cookie in &fuentes {
+                let cookie_ref = cookie.as_deref();
+                // Intento sin IPv4 forzada; si choca con el bot-check,
+                // repetición única con --force-ipv4.
+                match extract_audio_once(
+                    config,
+                    &paths,
+                    video_id,
+                    quality,
+                    cookie_ref,
+                    false,
+                    player_client,
+                )
+                .await
+                {
+                    Ok(resolved) => return Ok(resolved),
+                    Err((msg, bot)) => {
+                        errores.push(msg);
+                        if bot {
+                            match extract_audio_once(
+                                config,
+                                &paths,
+                                video_id,
+                                quality,
+                                cookie_ref,
+                                true,
+                                player_client,
+                            )
+                            .await
+                            {
+                                Ok(resolved) => return Ok(resolved),
+                                Err((msg2, _)) => errores.push(msg2),
+                            }
                         }
                     }
                 }

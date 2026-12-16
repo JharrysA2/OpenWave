@@ -111,12 +111,25 @@ async fn stream_play(
     {
         Ok(upstream) => {
             let status = StatusCode::from_u16(upstream.status).unwrap_or(StatusCode::OK);
+            // Solo se reenvía un MIME de audio (audio/mp4, audio/webm…); las
+            // URLs antiguas en caché podían apuntar al formato 18 (video/mp4)
+            // y el elemento <audio> espera un tipo de audio.
+            let content_type = upstream
+                .headers
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+                .map(|(_, v)| v.clone())
+                .filter(|v| v.to_ascii_lowercase().starts_with("audio/"))
+                .unwrap_or_else(|| "audio/mp4".to_string());
             let mut builder = Response::builder()
                 .status(status)
-                .header(header::CONTENT_TYPE, "audio/mp4")
+                .header(header::CONTENT_TYPE, content_type)
                 .header(header::CACHE_CONTROL, "no-cache")
                 .header("X-Content-Type-Options", "nosniff");
             for (k, v) in &upstream.headers {
+                if k.eq_ignore_ascii_case("content-type") {
+                    continue;
+                }
                 if let (Ok(name), Ok(value)) = (
                     HeaderName::from_bytes(k.as_bytes()),
                     HeaderValue::from_str(v),

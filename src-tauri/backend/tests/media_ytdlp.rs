@@ -50,7 +50,7 @@ fi
         .resolve_audio_url("vid123", "high", false)
         .await
         .unwrap();
-    assert!(resolved.url.contains("251/140/18/bestaudio"));
+    assert!(resolved.url.contains("251/140/bestaudio"));
     assert_eq!(
         resolved.headers.get("User-Agent").map(String::as_str),
         Some("UA")
@@ -74,11 +74,13 @@ fi
         "runtime JS inesperado: {runtime}"
     );
     assert!(!args.contains(&"--impersonate"));
+    let pos_client = args.iter().position(|a| *a == "--extractor-args").unwrap();
+    assert_eq!(args[pos_client + 1], "youtube:player_client=visionos");
     let pos_fmt = args.iter().position(|a| *a == "-f").unwrap();
-    assert_eq!(args[pos_fmt + 1], "251/140/18/bestaudio");
+    assert_eq!(args[pos_fmt + 1], "251/140/bestaudio");
     assert!(args.contains(&"https://www.youtube.com/watch?v=vid123"));
 
-    // Calidad estándar usa la escalera 18/bestaudio.
+    // Calidad estándar usa audio m4a (140/bestaudio).
     let _ = state
         .ytdlp()
         .resolve_audio_url("vid123", "standard", false)
@@ -87,7 +89,7 @@ fi
     let args_text = std::fs::read_to_string(&args_file).unwrap();
     let args: Vec<&str> = args_text.lines().collect();
     let pos_fmt = args.iter().position(|a| *a == "-f").unwrap();
-    assert_eq!(args[pos_fmt + 1], "18/bestaudio");
+    assert_eq!(args[pos_fmt + 1], "140/bestaudio");
 
     // extract_info genérico devuelve el JSON parseado.
     let info = state
@@ -247,8 +249,8 @@ exit 1
     assert!(err.detail.contains("Sin audio para vidfail"));
     let texto = std::fs::read_to_string(&args_file).unwrap();
     let llamadas = texto.matches("---").count();
-    // Dos fuentes (cookies ausente => una sola): sin reintento IPv4.
-    assert_eq!(llamadas, 1);
+    // Dos clientes (visionos y default), cookies ausente => sin reintento IPv4.
+    assert_eq!(llamadas, 2);
 }
 
 #[cfg(unix)]

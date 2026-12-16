@@ -287,6 +287,7 @@ async fn stream_play_relaya_206_y_cabeceras_exactas() {
     let (_dir, config) = test_config();
     let streaming = Arc::new(MockStreaming::new());
     let mut h = BTreeMap::new();
+    h.insert("content-type".to_string(), "audio/webm".to_string());
     h.insert("content-range".to_string(), "bytes 0-99/1000".to_string());
     h.insert("content-length".to_string(), "100".to_string());
     h.insert("accept-ranges".to_string(), "bytes".to_string());
@@ -301,7 +302,7 @@ async fn stream_play_relaya_206_y_cabeceras_exactas() {
     )
     .await;
     assert_eq!(status, StatusCode::PARTIAL_CONTENT);
-    assert_eq!(headers[header::CONTENT_TYPE], "audio/mp4");
+    assert_eq!(headers[header::CONTENT_TYPE], "audio/webm");
     assert_eq!(headers[header::CONTENT_RANGE], "bytes 0-99/1000");
     assert_eq!(headers[header::ACCEPT_RANGES], "bytes");
     assert_eq!(headers[header::CONTENT_LENGTH], "100");
@@ -503,6 +504,7 @@ async fn upstream_range_reenvia_range_y_cabeceras() {
         .and(header_match("user-agent", "UA"))
         .respond_with(
             ResponseTemplate::new(206)
+                .insert_header("content-type", "audio/mp4")
                 .insert_header("content-range", "bytes 0-3/10")
                 .insert_header("content-length", "4")
                 .insert_header("accept-ranges", "bytes")
@@ -545,6 +547,10 @@ async fn upstream_range_reenvia_range_y_cabeceras() {
     assert_eq!(
         sin_range.headers.get("accept-ranges").map(String::as_str),
         Some("bytes")
+    );
+    assert_eq!(
+        sin_range.headers.get("content-type").map(String::as_str),
+        Some("audio/mp4")
     );
     let body = collect_byte_stream(sin_range.body).await;
     assert_eq!(body, b"0123");
@@ -669,10 +675,12 @@ async fn upstream_403_invalida_reextrae_y_reintenta_una_vez() {
         .clone();
     assert!(final_url.ends_with("/new"));
 
-    // Si la URL fresca también responde 403, falla y no entra en bucle.
+    // Si las URLs frescas también responden 403, se agotan los refrescos y
+    // falla sin entrar en bucle.
     let ytdlp2 = Arc::new(MockYtdlp::new());
-    ytdlp2.push_response(Ok(resolved(&format!("{}/forbidden", server.uri()), &[])));
-    ytdlp2.push_response(Ok(resolved(&format!("{}/forbidden", server.uri()), &[])));
+    for _ in 0..=openwave_backend::streaming::MAX_URL_REFRESHES {
+        ytdlp2.push_response(Ok(resolved(&format!("{}/forbidden", server.uri()), &[])));
+    }
     let state2 = concrete_state(
         AppConfig::for_test_dir(config_data_dir(&_dir), 8765),
         Arc::clone(&ytdlp2),
@@ -687,7 +695,10 @@ async fn upstream_403_invalida_reextrae_y_reintenta_una_vez() {
         Err(err) => err,
     };
     assert_eq!(err.status, StatusCode::BAD_GATEWAY);
-    assert_eq!(ytdlp2.call_count(), 2);
+    assert_eq!(
+        ytdlp2.call_count(),
+        1 + openwave_backend::streaming::MAX_URL_REFRESHES
+    );
 }
 
 fn config_data_dir(dir: &tempfile::TempDir) -> std::path::PathBuf {
@@ -775,7 +786,7 @@ exit 0
 
     let yt_args_text = std::fs::read_to_string(&yt_args).unwrap();
     assert!(yt_args_text.contains("--ignore-config"));
-    assert!(yt_args_text.contains("-f\n18/bestaudio"));
+    assert!(yt_args_text.contains("-f\n140/bestaudio"));
     assert!(!yt_args_text.contains("tv_embedded"));
     assert!(yt_args_text.contains("--js-runtimes"));
     let ff_args_text = std::fs::read_to_string(&ff_args).unwrap();
@@ -934,6 +945,7 @@ printf 'AUDIO-STREAM-BYTES'
     assert!(bloques[1].contains("--force-ipv4"));
     assert!(bloques[1].contains("--ignore-config"));
     assert!(bloques[1].contains("-o\n-"));
+    assert!(texto.contains("youtube:player_client=visionos;playback_wait=0"));
     assert!(!texto.contains("tv_embedded"));
 }
 

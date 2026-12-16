@@ -1,4 +1,5 @@
-//! Rutas de letras (Ola B stub).
+//! Rutas de letras: `GET /lyrics/{video_id}`, `GET /lyrics/search` y
+//! `GET /lyrics/local/{video_id}`.
 
 use axum::extract::{Path, RawQuery, State};
 use axum::routing::get;
@@ -17,6 +18,7 @@ pub fn router() -> Router<AppState> {
         .route("/lyrics/{video_id}", get(lyrics_get))
 }
 
+/// Letras locales (`.lrc`) de una canción descargada.
 async fn lyrics_local(
     State(state): State<AppState>,
     Path(video_id): Path<String>,
@@ -25,6 +27,8 @@ async fn lyrics_local(
     Ok(Json(state.lyrics().get_local_lyrics(&video_id).await?))
 }
 
+/// Buscar letras; si `sources` viene separado por comas intenta en orden
+/// hasta que una fuente devuelva resultados.
 async fn lyrics_search(
     State(state): State<AppState>,
     RawQuery(raw): RawQuery,
@@ -33,7 +37,7 @@ async fn lyrics_search(
     let artist = query_param(raw.as_deref(), "artist").unwrap_or_default();
     let source = query_param(raw.as_deref(), "source").unwrap_or_else(|| "lrclib".into());
     let sources = query_param(raw.as_deref(), "sources").unwrap_or_default();
-    let result = if !sources.trim().is_empty() {
+    let result = if !sources.is_empty() {
         state
             .lyrics()
             .search_lyrics_multi(&title, &artist, &sources)
@@ -47,6 +51,7 @@ async fn lyrics_search(
     Ok(Json(result))
 }
 
+/// Auto-fetch de letras con fallback local → LRCLib → YTMusic.
 async fn lyrics_get(
     State(state): State<AppState>,
     Path(video_id): Path<String>,

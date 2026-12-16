@@ -6,7 +6,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde_json::{json, Value};
 
-use crate::contracts::HistoryEntry;
+use crate::contracts::{HistoryEntry, HistoryItem};
 use crate::routes::query_usize;
 use crate::security::{parse_json_body, ApiResult};
 use crate::state::AppState;
@@ -24,17 +24,26 @@ pub fn router() -> Router<AppState> {
         .route("/history/all", axum::routing::delete(clear_history))
 }
 
+fn history_item_to_value(item: HistoryItem) -> ApiResult<Value> {
+    let mut value = serde_json::to_value(&item.entry)
+        .map_err(|e| crate::security::AppError::internal(format!("history: {e}")))?;
+    if let Some(obj) = value.as_object_mut() {
+        obj.insert("playCount".to_string(), json!(item.play_count));
+        obj.insert("lastPlayedAt".to_string(), json!(item.last_played_at));
+    }
+    Ok(value)
+}
+
 async fn get_history(
     State(state): State<AppState>,
     RawQuery(raw): RawQuery,
 ) -> ApiResult<Json<Value>> {
     let limit = query_usize(raw.as_deref(), "limit", 100, 1, Some(500))?;
     let items = state.db().get_history(limit).await?;
-    let mut values = serde_json::to_value(items)
-        .map_err(|e| crate::security::AppError::internal(format!("history: {e}")))?
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
+    let mut values = Vec::with_capacity(items.len());
+    for item in items {
+        values.push(history_item_to_value(item)?);
+    }
     enrich_local_flags(&mut values, &state.config);
     Ok(Json(Value::Array(values)))
 }

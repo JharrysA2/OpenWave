@@ -77,6 +77,13 @@ proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/spec/v2.0.
 
 ## Interno
 
+### Backend Rust y empaquetado (Ola C)
+
+- El backend Rust (`openwave-backend`) conecta ya los servicios reales de datos, caché, cookies, identidad, YouTube Music, letras, streaming, descargas y vídeo; no quedan respuestas `501` de esqueleto en producción. Se actualizaron las pruebas de infraestructura a las respuestas reales y se corrigieron `HistoryItem` (camelCase en `playCount`/`lastPlayedAt`), el borrado con `null` en `update_playlist` y la resolución de herramientas del vídeo de fondo.
+- La app Tauri lanza el binario Rust en desarrollo y en los paquetes instalados, con detección de layout por la marca `.openwave-installed` (compatible con el antiguo `runtime/` y con Windows `Program Files`). Se añade el interruptor temporal de desarrollo `OPENWAVE_BACKEND=python|rust` (en release siempre se usa Rust) y se mantienen `OPENWAVE_DATA_DIR`, versión, logs, cierre ordenado por stdin, puerto ocupado e instancia única.
+- `prepare-runtime.sh` y `prepare-runtime.ps1` dejan de empaquetar CPython y `requirements-runtime.txt`: compilan `openwave-backend` y montan el staging con `yt-dlp` standalone 2026.11.23, QuickJS-ng 0.18.0, `ffmpeg` pineado y sus licencias (URL + SHA-256). Se actualizaron los recursos de Tauri, `PKGBUILD` (sin tocar versión), scripts de empaquetado, `verify-msi.ps1` (82 comprobaciones del payload Rust) y `build-msi.yml`.
+- CI incorpora el job de backend Rust (`cargo fmt --all --check` y `cargo test -p openwave-backend --no-fail-fast` en Ubuntu, sin librerías GUI). Documentación actualizada en `README.md`, `docs/linux.md`, `docs/release.md`, `AGENTS.md` y `src-tauri/backend/README.md`.
+
 ### Documentación
 
 - README actualizado con el estado real del proyecto: instalación y paquetes para Windows y Linux, requisitos actuales (Node/Vite, Python y runtimes empaquetados), desarrollo, scripts de empaquetado, estructura, CI y cifras vigentes de tests.

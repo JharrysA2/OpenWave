@@ -91,9 +91,9 @@ jobs:
           $ConfirmPreference = 'None'
           ./scripts/generate-installer-art.ps1
 
-      - name: 3. Runtime embebido (Python + ffmpeg)
+      - name: 3. Staging Rust (openwave-backend + yt-dlp + QuickJS-ng + ffmpeg)
         shell: pwsh
-        timeout-minutes: 15
+        timeout-minutes: 20
         run: |
           $ErrorActionPreference = 'Stop'
           $ConfirmPreference = 'None'

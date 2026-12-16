@@ -6,8 +6,11 @@
     "licenseFile": "../build/windows/licencia.txt",
     "resources": {
       "../build/staging/backend": "backend",
-      "../build/staging/runtime": "runtime",
+      "../build/staging/yt-dlp": "yt-dlp",
+      "../build/staging/qjs": "qjs",
       "../build/staging/ffmpeg": "ffmpeg",
+      "../build/staging/licenses": "licenses",
+      "../build/staging/.openwave-installed": ".openwave-installed",
       "../LICENSE": "LICENSE",
       "../build/windows/openwave-identity.msix": "openwave-identity.msix",
       "../build/windows/openwave-identity.cer": "openwave-identity.cer",

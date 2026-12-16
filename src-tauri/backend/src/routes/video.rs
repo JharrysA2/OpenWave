@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 use crate::contracts::{CacheService, Progress};
 use crate::range::range_file_response;
 use crate::routes::{query_optional_usize, query_param};
-use crate::security::{ApiResult, AppError};
+use crate::security::ApiResult;
 use crate::state::AppState;
 use crate::utils::require_valid_video_id;
 
@@ -85,18 +85,7 @@ async fn prepare_background_video(
 
     // Abrir/cerrar Letras rápido no debe lanzar otra descarga: si ya hay una
     // preparación en marcha, se responde «already» y la pantalla sigue el SSE.
-    let en_curso = match state.cache().video_progress(&video_id).await {
-        Ok(progress) => progress,
-        Err(err) if err.status == StatusCode::NOT_IMPLEMENTED => {
-            // Conserva el contexto de la operación si la caché aún no está
-            // implementada en un entorno de pruebas del esqueleto.
-            return Err(AppError::new(
-                StatusCode::NOT_IMPLEMENTED.as_u16(),
-                format!("video_background.quality_sufficient: {}", err.detail),
-            ));
-        }
-        Err(err) => return Err(err),
-    };
+    let en_curso = state.cache().video_progress(&video_id).await?;
     if let Some(en_curso) = en_curso {
         if en_curso.status == "downloading" || en_curso.status == "muxing" {
             return Ok(Json(json!({ "ok": true, "already": true })));

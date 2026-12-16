@@ -1,8 +1,8 @@
 //! Backend Rust de OpenWave — esqueleto compilable con contratos estables.
 //!
-//! Incluye la infraestructura real (config, logging, seguridad, lifecycle,
-//! `/health`, `/thumbnail-proxy`, `/music`) y stubs controlados para toda la
-//! Ola B (DB, cachés, cookies, identidad, YouTube Music, yt-dlp, streaming,
+//! Incluye la infraestructura (config, logging, seguridad, lifecycle,
+//! `/health`, `/thumbnail-proxy`, `/music`) y los servicios reales de la Ola B
+//! (DB, cachés, cookies, identidad, YouTube Music, yt-dlp, streaming,
 //! descargas, letras y vídeo).
 
 pub mod cache;

@@ -1,53 +1,71 @@
 #!/usr/bin/env bash
 # Prepara build/staging-linux para `tauri build --bundles deb,appimage`.
 #
-#   build/staging-linux/backend  copia de backend/ solo con código de producción
-#   build/staging-linux/runtime  CPython portable + requirements-runtime.txt
-#   build/staging-linux/ffmpeg   ffmpeg estático (MP3 y calidad «Baja»)
+#   build/staging-linux/backend/openwave-backend   binario Rust release
+#   build/staging-linux/yt-dlp/yt-dlp_linux        yt-dlp standalone pineado
+#   build/staging-linux/qjs/qjs                    QuickJS-ng (retos JS de yt-dlp)
+#   build/staging-linux/ffmpeg/ffmpeg              ffmpeg estático (MP3/vídeo)
+#   build/staging-linux/licenses/                  licencias de las herramientas
+#   build/staging-linux/.openwave-installed        marca del layout empaquetado
 #
-# Mismo contrato que scripts/prepare-runtime.ps1 en Windows: el arranque
-# (src-tauri/src/lib.rs) y backend/config.py descubren el intérprete y los
-# binarios por layout, sin rutas propias de cada sistema.
+# Mismo contrato que scripts/prepare-runtime.ps1 en Windows. El arranque
+# (src-tauri/src/lib.rs) y el backend (config.rs/ytdlp.rs) descubren el binario
+# y las herramientas por layout, sin intérprete Python embebido.
 #
-# Idempotente: si existe build/staging-linux/.ready y no cambiaron el código de
-# producción ni requirements-runtime.txt, no hace nada. `--force` reconstruye.
+# Idempotente: si existe build/staging-linux/.ready y no cambiaron el backend
+# Rust ni los pines, no hace nada. `--force` reconstruye.
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CACHE="$ROOT/build/cache"
 STAGE="$ROOT/build/staging-linux"
-RUNTIME="$STAGE/runtime"
 BACKEND_DST="$STAGE/backend"
+YTDLP_DIR="$STAGE/yt-dlp"
+QJS_DIR="$STAGE/qjs"
 FFMPEG_DIR="$STAGE/ffmpeg"
+LICENSES_DIR="$STAGE/licenses"
 MARKER="$STAGE/.ready"
 FORCE=0
 
 for arg in "$@"; do
   case "$arg" in
     --force) FORCE=1 ;;
-    -h|--help) sed -n '2,14p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,16p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "Argumento desconocido: $arg" >&2; exit 2 ;;
   esac
 done
 
-# Pines (misma versión de Python que el runtime de Windows: 3.14)
-PBS_RELEASE="20261021"
-PY_VERSION="3.14.9"
-PY_SHA256="dfa4c5a40c47f338f41658017be550c72247c391e6bfb1fa4da03ebc8451abdf"
-PY_NAME="cpython-${PY_VERSION}+${PBS_RELEASE}-x86_64-unknown-linux-gnu-install_only.tar.gz"
-PY_URL="https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_RELEASE}/${PY_NAME}"
+# Pines de herramientas (URL + SHA-256; yt-dlp y QuickJS verificados en
+# docs/research/rust-backend/f0-ytdlp.md y contra los assets de GitHub).
+YTDLP_VERSION="2026.11.23"
+YTDLP_NAME="yt-dlp_linux"
+YTDLP_SHA256="249ddb058234276bc449b9cd9492aad9f133bda5923c61a9e39983ae114ef17d"
+YTDLP_URL="https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}/${YTDLP_NAME}"
 
-# BtbN rota los autobuilds (los publica a diario y retira los antiguos): el
-# pin caduca. Para renovarlo, coge el asset linux64-gpl-8.1 del release
-# autobuild más reciente y actualiza nombre, URL y sha256 (la API de GitHub
-# expone el digest del asset).
-FFMPEG_BUILD="autobuild-2026-11-23-12-43"
-FFMPEG_NAME="ffmpeg-n8.1.3-39-g660b5aa7db-linux64-gpl-8.1.tar.xz"
-FFMPEG_SHA256="255b73431adc3c14f91533b6cf08090c0b1314f6789761140a196f820f6347a2"
-FFMPEG_URL="https://github.com/BtbN/FFmpeg-Builds/releases/download/${FFMPEG_BUILD}/${FFMPEG_NAME}"
+QJS_VERSION="0.18.0"
+QJS_NAME="qjs-linux-x86_64"
+QJS_SHA256="85ded23b9fabe8c1644fc40a8d2bbdd71157affcbd807359c618cc717ee24d7d"
+QJS_URL="https://github.com/quickjs-ng/quickjs/releases/download/v${QJS_VERSION}/${QJS_NAME}"
 
-REQUIREMENTS="$ROOT/backend/requirements-runtime.txt"
+# FFmpeg-Builds (antes BtbN) rota los autobuilds (los publica a diario y
+# retira los antiguos): el pin caduca. Para renovarlo, coge el asset
+# linux64-gpl-8.1 del release autobuild más reciente y actualiza nombre, URL
+# y sha256 (la API de GitHub expone el digest del asset).
+FFMPEG_BUILD="autobuild-2026-12-16-12-43"
+FFMPEG_NAME="ffmpeg-n8.1.4-41-gffe6cbcbb3-linux64-gpl-8.1.tar.xz"
+FFMPEG_SHA256="cf32b67a10069a2dd5f69a99248d871beb282b13c9d51c18244b0c06b88cb584"
+FFMPEG_URL="https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/${FFMPEG_BUILD}/${FFMPEG_NAME}"
+
+# Licencias distribuidas junto a las herramientas.
+LIC_YTDLP_URL="https://raw.githubusercontent.com/yt-dlp/yt-dlp/${YTDLP_VERSION}/LICENSE"
+LIC_YTDLP_SHA256="7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c"
+LIC_YTDLP_THIRD_URL="https://raw.githubusercontent.com/yt-dlp/yt-dlp/${YTDLP_VERSION}/THIRD_PARTY_LICENSES.txt"
+LIC_YTDLP_THIRD_SHA256="510233b06ab5222b087d3384ac82ee3f369fde9991fb71e08175d88b72383584"
+LIC_QJS_URL="https://raw.githubusercontent.com/quickjs-ng/quickjs/v${QJS_VERSION}/LICENSE"
+LIC_QJS_SHA256="96f73f9d2a16c21a36b418f06073be26e7d6d5e7c1bc99756b21a4f2c74ef171"
+LIC_FFMPEG_URL="https://raw.githubusercontent.com/FFmpeg/FFmpeg/n8.1.3/COPYING.GPLv3"
+LIC_FFMPEG_SHA256="8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
 
 log() { printf '%s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
@@ -60,13 +78,16 @@ sha256_of() {
   fi
 }
 
-# Hash del código que se empaqueta (*.py de producción, sin tests ni cachés).
-code_hash() {
-  find "$ROOT/backend" -type f -name '*.py' \
-    ! -name 'test_*' ! -name 'conftest.py' \
-    ! -path '*/venv/*' ! -path '*/.venv/*' \
-    ! -path '*/__pycache__/*' ! -path '*/.pytest_cache/*' ! -path '*/.ruff_cache/*' \
-    -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1
+# Hash del código Rust que se compila en el binario (mismo conjunto que el
+# script de Windows) para invalidar el marcador si cambia.
+backend_code_hash() {
+  (
+    cd "$ROOT"
+    {
+      find src-tauri/backend/src -type f -print0 | sort -z | xargs -0 sha256sum
+      sha256sum src-tauri/backend/Cargo.toml src-tauri/Cargo.toml src-tauri/Cargo.lock
+    } | sha256sum | cut -d' ' -f1
+  )
 }
 
 # Descarga con hash pineado; reutiliza la caché si ya está.
@@ -88,16 +109,21 @@ fetch() {
   mv "$dest.part" "$dest"
 }
 
+command -v cargo >/dev/null 2>&1 || die "falta cargo para compilar openwave-backend"
+
 mkdir -p "$CACHE" "$STAGE"
 
-# Versión del layout del staging. Súbela al cambiar cómo se empaqueta (p. ej.
-# al añadir los .pyc) para invalidar cachés `.ready` antiguas aunque el código
-# del backend no haya cambiado.
-LAYOUT_VERSION="2"
+# Versión del layout del staging. Súbela al cambiar cómo se empaqueta para
+# invalidar cachés `.ready` antiguas aunque los pines no cambien.
+LAYOUT_VERSION="3"
 want="$( {
   printf 'layout=%s\n' "$LAYOUT_VERSION"
-  code_hash
-  sha256sum "$REQUIREMENTS" | cut -d' ' -f1
+  printf 'ytdlp=%s %s\n' "$YTDLP_VERSION" "$YTDLP_SHA256"
+  printf 'qjs=%s %s\n' "$QJS_VERSION" "$QJS_SHA256"
+  printf 'ffmpeg=%s %s %s\n' "$FFMPEG_BUILD" "$FFMPEG_NAME" "$FFMPEG_SHA256"
+  printf 'licencias=%s %s %s %s\n' \
+    "$LIC_YTDLP_SHA256" "$LIC_YTDLP_THIRD_SHA256" "$LIC_QJS_SHA256" "$LIC_FFMPEG_SHA256"
+  backend_code_hash
 } | sha256sum | cut -d' ' -f1)"
 if [ "$FORCE" -eq 0 ] && [ -f "$MARKER" ] && [ "$(cat "$MARKER")" = "$want" ]; then
   log "Staging ya preparado (build/staging-linux/.ready). Usa --force para reconstruir."
@@ -105,70 +131,43 @@ if [ "$FORCE" -eq 0 ] && [ -f "$MARKER" ] && [ "$(cat "$MARKER")" = "$want" ]; t
 fi
 
 log "[1/7] Descargas pineadas -> build/cache"
-fetch "$PY_URL" "$CACHE/$PY_NAME" "$PY_SHA256" "Python $PY_VERSION portable"
+fetch "$YTDLP_URL" "$CACHE/$YTDLP_NAME" "$YTDLP_SHA256" "yt-dlp $YTDLP_VERSION"
+fetch "$QJS_URL" "$CACHE/$QJS_NAME" "$QJS_SHA256" "QuickJS-ng $QJS_VERSION"
 fetch "$FFMPEG_URL" "$CACHE/$FFMPEG_NAME" "$FFMPEG_SHA256" "ffmpeg $FFMPEG_BUILD"
+fetch "$LIC_YTDLP_URL" "$CACHE/yt-dlp-LICENSE" "$LIC_YTDLP_SHA256" "licencia yt-dlp"
+fetch "$LIC_YTDLP_THIRD_URL" "$CACHE/yt-dlp-THIRD_PARTY_LICENSES.txt" \
+  "$LIC_YTDLP_THIRD_SHA256" "licencias de terceros de yt-dlp"
+fetch "$LIC_QJS_URL" "$CACHE/quickjs-ng-LICENSE" "$LIC_QJS_SHA256" "licencia QuickJS-ng"
+fetch "$LIC_FFMPEG_URL" "$CACHE/ffmpeg-COPYING.GPLv3" "$LIC_FFMPEG_SHA256" "licencia ffmpeg"
 
 log "[2/7] Staging limpio -> build/staging-linux"
 rm -rf "$STAGE"
-mkdir -p "$RUNTIME" "$BACKEND_DST" "$FFMPEG_DIR"
+mkdir -p "$BACKEND_DST" "$YTDLP_DIR" "$QJS_DIR" "$FFMPEG_DIR" "$LICENSES_DIR"
 
-log "[3/7] Intérprete portable -> runtime/"
-tar -xzf "$CACHE/$PY_NAME" -C "$RUNTIME" --strip-components=1
-PY="$RUNTIME/bin/python3"
-[ -x "$PY" ] || die "no aparece $PY tras extraer el runtime"
-"$PY" -c 'import sys; print("  Python", sys.version.split()[0])' || die "el intérprete no arranca"
-# El runtime no depende de la librería del sistema para sus extensiones.
-"$PY" -c 'import sqlite3, ssl, zlib, lzma; print("  módulos nativos ok")' \
-  || die "al intérprete portable le faltan módulos nativos"
-
-# Recorte del intérprete: sin Tcl/Tk (la app no usa tkinter) y sin bibliotecas
-# estáticas de compilación. Los símbolos de libpython también se van. El módulo
-# `_tkinter` y las extensiones Tcl se van con ellas: enlazan contra
-# libtcl9*/libtk9*, que desaparecen arriba, y linuxdeploy persigue esas
-# dependencias al construir el AppImage («Could not find dependency:
-# libtcl9tk9.0.so» → «failed to run linuxdeploy»).
-rm -rf "$RUNTIME"/lib/libtcl* "$RUNTIME"/lib/libtk* \
-       "$RUNTIME"/lib/tcl* "$RUNTIME"/lib/tk* "$RUNTIME"/lib/itcl* \
-       "$RUNTIME"/lib/thread3* \
-       "$RUNTIME"/lib/python3.14/tkinter "$RUNTIME"/lib/python3.14/idlelib \
-       "$RUNTIME"/lib/python3.14/turtledemo "$RUNTIME"/lib/python3.14/ensurepip \
-       "$RUNTIME"/lib/python3.14/config-* "$RUNTIME"/lib/python3.14/lib-dynload/*.a \
-       "$RUNTIME"/lib/python3.14/lib-dynload/_tkinter*.so
+log "[3/7] Backend Rust -> backend/openwave-backend"
+cargo build --manifest-path "$ROOT/src-tauri/Cargo.toml" --release -p openwave-backend
+backend_bin="$ROOT/src-tauri/target/release/openwave-backend"
+[ -x "$backend_bin" ] || die "no aparece $backend_bin tras compilar"
+cp "$backend_bin" "$BACKEND_DST/openwave-backend"
+chmod 755 "$BACKEND_DST/openwave-backend"
 if command -v strip >/dev/null 2>&1; then
-  find "$RUNTIME"/lib -maxdepth 1 -name 'libpython*.so*' -exec strip --strip-unneeded {} + 2>/dev/null || true
+  strip --strip-unneeded "$BACKEND_DST/openwave-backend" || true
 fi
 
-log "[4/7] Código del backend -> backend/"
-mapfile -t py_files < <(
-  find "$ROOT/backend" -type f -name '*.py' \
-    ! -name 'test_*' ! -name 'conftest.py' \
-    ! -path '*/venv/*' ! -path '*/.venv/*' \
-    ! -path '*/__pycache__/*' ! -path '*/.pytest_cache/*' ! -path '*/.ruff_cache/*' \
-    | sort
-)
-[ "${#py_files[@]}" -ge 20 ] || die "solo ${#py_files[@]} ficheros .py: algo va mal"
-for f in "${py_files[@]}"; do
-  rel="${f#"$ROOT/backend/"}"
-  mkdir -p "$BACKEND_DST/$(dirname "$rel")"
-  cp "$f" "$BACKEND_DST/$rel"
-done
-log "  ${#py_files[@]} ficheros .py copiados"
+log "[4/7] yt-dlp standalone -> yt-dlp/yt-dlp_linux"
+cp "$CACHE/$YTDLP_NAME" "$YTDLP_DIR/yt-dlp_linux"
+chmod 755 "$YTDLP_DIR/yt-dlp_linux"
+ytdlp_version="$("$YTDLP_DIR/yt-dlp_linux" --version | tr -d '\r')"
+[ "$ytdlp_version" = "$YTDLP_VERSION" ] ||
+  die "yt-dlp inesperado: $ytdlp_version (se esperaba $YTDLP_VERSION)"
+log "  yt-dlp $ytdlp_version"
 
-# Bytecode precompilado: en /usr/lib (paquete instalado) el directorio no es
-# escribible, así que sin esto Python compila el backend en cada arranque.
-# `unchecked-hash` ignora mtime/tamaño: el .pyc sigue siendo válido aunque el
-# instalador renueve los ficheros.
-log "  compilando bytecode del backend"
-"$PY" -m compileall -q -j 0 --invalidation-mode unchecked-hash "$BACKEND_DST" \
-  || die "no se pudo compilar el bytecode del backend"
-
-log "[5/7] Dependencias (requirements-runtime.txt, solo wheels)"
-if ! "$PY" -m pip --version >/dev/null 2>&1; then
-  "$PY" -m ensurepip --upgrade >/dev/null 2>&1 || die "pip no disponible en el runtime"
-fi
-"$PY" -m pip install --disable-pip-version-check --no-cache-dir \
-  --no-warn-script-location --only-binary=:all: \
-  -r "$REQUIREMENTS" | tail -3
+log "[5/7] QuickJS-ng -> qjs/qjs"
+cp "$CACHE/$QJS_NAME" "$QJS_DIR/qjs"
+chmod 755 "$QJS_DIR/qjs"
+[ "$("$QJS_DIR/qjs" --version 2>&1 | head -n1 | tr -d '\r')" = "$QJS_VERSION" ] ||
+  die "QuickJS-ng inesperado (se esperaba $QJS_VERSION)"
+"$QJS_DIR/qjs" -e 'console.log("  QuickJS ok")' || die "QuickJS-ng no ejecuta scripts"
 
 log "[6/7] ffmpeg estático -> ffmpeg/ffmpeg"
 ff_tmp="$(mktemp -d)"
@@ -184,17 +183,17 @@ fi
 rm -rf "$ff_tmp"
 "$FFMPEG_DIR/ffmpeg" -hide_banner -version | head -n1 | sed 's/^/  /'
 
-log "[7/7] Limpieza y marcador"
-"$PY" -m pip uninstall -y pip setuptools wheel >/dev/null 2>&1 || true
-if "$PY" -c 'import pip' >/dev/null 2>&1; then
-  die "pip sigue instalado en el runtime"
-fi
-rm -rf "$RUNTIME"/include "$RUNTIME"/share/man "$RUNTIME"/lib/python*/test
+log "[7/7] Licencias, marca de layout y marcador"
+cp "$CACHE/yt-dlp-LICENSE" "$LICENSES_DIR/yt-dlp-LICENSE"
+cp "$CACHE/yt-dlp-THIRD_PARTY_LICENSES.txt" \
+  "$LICENSES_DIR/yt-dlp-THIRD_PARTY_LICENSES.txt"
+cp "$CACHE/quickjs-ng-LICENSE" "$LICENSES_DIR/quickjs-ng-LICENSE"
+cp "$CACHE/ffmpeg-COPYING.GPLv3" "$LICENSES_DIR/ffmpeg-COPYING.GPLv3"
+printf 'layout=rust\n' > "$STAGE/.openwave-installed"
 printf '%s' "$want" > "$MARKER"
 
 log ""
 log "Staging listo en build/staging-linux:"
-du -sh "$BACKEND_DST" "$RUNTIME" "$FFMPEG_DIR" | sed 's/^/  /'
-log "Comprueba imports:"
-"$PY" -c 'import fastapi, uvicorn, yt_dlp, ytmusicapi; print("  fastapi", fastapi.__version__, "| yt-dlp", yt_dlp.version.__version__)' \
-  || die "el runtime no puede importar las dependencias"
+du -sh "$BACKEND_DST" "$YTDLP_DIR" "$QJS_DIR" "$FFMPEG_DIR" "$LICENSES_DIR" | sed 's/^/  /'
+log "Layout:"
+log "  backend/openwave-backend | yt-dlp/yt-dlp_linux | qjs/qjs | ffmpeg/ffmpeg"

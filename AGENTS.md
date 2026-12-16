@@ -1,8 +1,10 @@
 # OpenWave — instrucciones del proyecto para el agente
 
 App de escritorio de música (YouTube Music) para Windows: **Tauri 2 + React**
-(frontend) y **FastAPI + yt-dlp/ytmusicapi** (backend). Este directorio es el
-repo de trabajo (WSL/Linux); la copia Windows solo se usa para compilar.
+(frontend) y **backend Rust nativo** (`openwave-backend` con yt-dlp, QuickJS-ng
+y ffmpeg pineados). El backend Python (`backend/`) se conserva como legado de
+desarrollo (`OPENWAVE_BACKEND=python`). Este directorio es el repo de trabajo
+(WSL/Linux); la copia Windows solo se usa para compilar.
 
 ## Idioma y estilo
 
@@ -18,7 +20,12 @@ Frontend (raíz del repo):
 - `npx eslint src` y `npx prettier --check "src/**/*.{js,jsx}"`
 - `npm run build`
 
-Backend (`backend/`):
+Backend Rust (`src-tauri/backend/`, sin dependencias GUI):
+
+- `cd src-tauri && cargo fmt --all --check`
+- `cd src-tauri && cargo test -p openwave-backend --no-fail-fast`
+
+Backend Python legado (`backend/`, no se empaqueta):
 
 - `../backend/venv/bin/python -m pytest -q`
 - `../backend/venv/bin/python -m ruff check .` y `ruff format --check .`
@@ -94,8 +101,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File \
   'C:\Users\jharrys\Desktop\OpenWave\scripts\package-windows.ps1' -NoOpen
 ```
 
-- **No uses `-SkipRuntime`** si cambió el backend: hay que reempaquetar el staging.
-- `package-windows.ps1` ya corre `verify-msi.ps1` (debe dar **78/78**).
+- **No uses `-SkipRuntime`** si cambió el backend Rust (`src-tauri/backend`): hay que reempaquetar el staging (incluye compilar `openwave-backend`, yt-dlp, QuickJS-ng, ffmpeg y licencias; sin CPython).
+- `package-windows.ps1` ya corre `verify-msi.ps1` (debe dar **82/82**).
 - El instalador sale en `build\windows\OpenWave-<version>-x64-es-ES.msi`.
 
 ## Rutas y avisos
@@ -107,9 +114,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File \
 - Scripts de release: `scripts/bump-version.py`, `scripts/install-msi.ps1`,
   `scripts/package-windows.ps1`, `scripts/verify-msi.ps1`, `scripts/sync-windows`.
 - Paquetes de Linux: `.deb` con `npx tauri build --bundles deb` (staging con
-  `scripts/prepare-runtime.sh`) y `.pkg.tar.zst` de Arch con
-  `scripts/package-arch.sh` (`packaging/arch/PKGBUILD`). El mando `openwave` y
-  la entrada de escritorio salen de `packaging/linux/`.
+  `scripts/prepare-runtime.sh`: `backend/openwave-backend`, `yt-dlp/yt-dlp_linux`,
+  `qjs/qjs`, `ffmpeg/ffmpeg`, `licenses/` y `.openwave-installed`) y
+  `.pkg.tar.zst` de Arch con `scripts/package-arch.sh`
+  (`packaging/arch/PKGBUILD`). El mando `openwave` y la entrada de escritorio
+  salen de `packaging/linux/`.
 - Workflows: `.github/workflows/ci.yml` (PR/push), `release.yml` (versión),
   `build-msi.yml` (solo compila el MSI, reutilizable).
 - Al escribir PowerShell desde WSL: usa un `.ps1` en
@@ -119,5 +128,6 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File \
 ## Convenciones de código
 
 - Frontend en `src/` (componentes `.jsx`, tests `.test.jsx` junto al fichero).
-- Backend en `backend/` (rutas en `backend/routes/`, tests `test_*.py`).
+- Backend Rust en `src-tauri/backend/` (rutas en `src-tauri/backend/src/routes/`, tests `tests/*.rs`).
+- Backend Python legado en `backend/` (rutas en `backend/routes/`, tests `test_*.py`).
 - No introduzcas dependencias nuevas sin necesidad.

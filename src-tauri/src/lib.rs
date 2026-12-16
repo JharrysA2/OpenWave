@@ -37,8 +37,88 @@ impl BackendState {
 }
 
 const BACKEND_ADDR: &str = "127.0.0.1:8765";
-/// Plazo para que uvicorn cierre conexiones y salga tras el aviso por stdin.
+/// Marca del layout empaquetado Rust (junto a backend/, yt-dlp/, qjs/ y
+/// ffmpeg/ en el directorio de recursos). `runtime/` queda como compatibilidad.
+const INSTALL_MARKER: &str = ".openwave-installed";
+/// Binario nativo del backend dentro del layout empaquetado.
+const BACKEND_BIN: &str = if cfg!(windows) {
+    "openwave-backend.exe"
+} else {
+    "openwave-backend"
+};
+/// Interruptor temporal de desarrollo: `OPENWAVE_BACKEND=python|rust`.
+const BACKEND_MODE_ENV: &str = "OPENWAVE_BACKEND";
+/// Plazo para que el backend cierre conexiones y salga tras el aviso por stdin.
 const CIERRE_ORDENADO: Duration = Duration::from_secs(3);
+
+/// Motor del backend que arranca la app.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BackendMode {
+    Rust,
+    Python,
+}
+
+/// Decide el motor según `OPENWAVE_BACKEND` (solo desarrollo admite Python).
+/// En paquetes release siempre se usa el binario Rust incluido.
+fn elegir_modo_backend(raw: Option<&str>, debug: bool) -> BackendMode {
+    match raw.map(str::trim).filter(|v| !v.is_empty()) {
+        Some(v) if v.eq_ignore_ascii_case("python") => {
+            if debug {
+                BackendMode::Python
+            } else {
+                BackendMode::Rust
+            }
+        }
+        _ => BackendMode::Rust,
+    }
+}
+
+/// ¿El directorio de recursos tiene el layout de un paquete instalado?
+fn layout_instalado_en_recurso(resource_dir: &std::path::Path) -> bool {
+    resource_dir.join(INSTALL_MARKER).exists() || resource_dir.join("runtime").exists()
+}
+
+/// Candidatos del binario Rust en desarrollo (target/debug y target/release).
+fn candidatos_backend_rust(repo_root: &std::path::Path, debug: bool) -> Vec<PathBuf> {
+    let target = repo_root.join("src-tauri").join("target");
+    let mut out = Vec::new();
+    if debug {
+        out.push(target.join("debug").join(BACKEND_BIN));
+    }
+    out.push(target.join("release").join(BACKEND_BIN));
+    out
+}
+
+fn primer_archivo(candidatos: &[PathBuf]) -> Option<PathBuf> {
+    candidatos.iter().find(|p| p.is_file()).cloned()
+}
+
+/// Directorios de herramientas empaquetadas/staging (`yt-dlp`, `qjs`, `ffmpeg`)
+/// a partir de las raíces donde puede vivir el layout.
+fn directorios_herramientas(raices: &[std::path::PathBuf]) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for raiz in raices {
+        for sub in ["yt-dlp", "qjs", "ffmpeg"] {
+            let dir = raiz.join(sub);
+            if dir.is_dir() && !out.contains(&dir) {
+                out.push(dir);
+            }
+        }
+    }
+    out
+}
+
+fn buscar_herramienta(dirs: &[PathBuf], nombres: &[&str]) -> Option<PathBuf> {
+    for dir in dirs {
+        for nombre in nombres {
+            let cand = dir.join(nombre);
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    None
+}
 
 /// Datos útiles de un /health ajeno (para diagnosticar y cerrar huérfanos).
 #[derive(Clone, Debug, Default)]
@@ -259,7 +339,7 @@ fn dir_writable(path: &std::path::Path) -> bool {
 /// En Windows release no hay consola: sin este fichero, un fallo de arranque
 /// (puerto ocupado, intérprete que no existe, backend que muere) no dejaba
 /// ningún rastro. Es el log de la parte Rust, separado de `openwave.log`
-/// (backend) y `backend.err.log` (stderr de Python).
+/// (backend) y `backend.err.log` (stderr del backend).
 fn log_app(data_dir: &Path, mensaje: &str) {
     use std::io::Write;
     let ruta = data_dir.join("openwave-app.log");
@@ -427,8 +507,8 @@ fn matar_arbol_windows(pid: u32) {
 /// Cierra el backend: aviso por stdin, espera y, si no sale, fuerza.
 ///
 /// Escribir en stdin y soltar el handle (EOF) es el protocolo normal; el
-/// backend lo traduce en `server.should_exit` y uvicorn cierra el socket con
-/// `timeout_graceful_shutdown`. Solo si no sale en `CIERRE_ORDENADO` se mata.
+/// backend (Rust o Python) cierra el socket ordenadamente. Solo si no sale en
+/// `CIERRE_ORDENADO` se mata.
 fn detener_backend(state: &BackendState) {
     let mut guard = match state.child.lock() {
         Ok(guard) => guard,
@@ -670,28 +750,29 @@ fn resolver_data_dir(backend_dir: &std::path::Path, env: &EntornoDatos) -> PathB
     }
 }
 
-/// true si `backend_dir` pertenece a una instalación de Windows. Ahí los datos
-/// NUNCA van junto al código aunque el directorio sea escribible: el arranque
-/// desde el instalador hereda token elevado y `dir_writable(Program Files\...)`
+/// true si `backend_dir` pertenece a una instalación. Ahí los datos NUNCA van
+/// junto al código aunque el directorio sea escribible: el arranque desde el
+/// instalador de Windows hereda token elevado y `dir_writable(Program Files\...)`
 /// devuelve true, con lo que la BD acababa en «Archivos de programa».
 ///
-/// Se detecta por el layout del empaquetado, que es estable:
-///   * la ruta contiene `Program Files` / `Program Files (x86)`, o
-///   * existe un hermano `runtime\` junto a `backend\` (solo el paquete
-///     tiene `backend\` + `runtime\` + `ffmpeg\`; el repo tiene
-///     `backend\venv` y ningún `runtime` en la raíz).
+/// Se detecta por:
+///   * la ruta contiene `Program Files` / `Program Files (x86)` (Windows), o
+///   * existe la marca `.openwave-installed` junto a `backend/` (layout Rust
+///     con yt-dlp/qjs/ffmpeg), o el hermano `runtime/` (paquetes antiguos).
 fn es_instalado(backend_dir: &std::path::Path, es_windows: bool) -> bool {
     if es_windows {
         let ruta = backend_dir.to_string_lossy().to_lowercase();
-        if ruta.contains("\\program files\\") || ruta.contains("\\program files (x86)\\") {
+        if ruta.contains("\\program files\\")
+            || ruta.contains("/program files/")
+            || ruta.contains("\\program files (x86)\\")
+            || ruta.contains("/program files (x86)/")
+        {
             return true;
         }
     }
-    // Marca común a los dos empaquetados: el hermano `runtime/` junto a
-    // `backend/`. En Linux distingue la app instalada del repo.
     backend_dir
         .parent()
-        .map(|raiz| raiz.join("runtime").exists())
+        .map(layout_instalado_en_recurso)
         .unwrap_or(false)
 }
 
@@ -895,9 +976,8 @@ fn migrar_carpetas_en_segundo_plano(data_dir: PathBuf, origenes: Vec<PathBuf>) {
 }
 
 /// Crea/trunca `<data>/backend.err.log` para capturar el stderr del backend
-/// en release Windows (sin consola: ahí caen los tracebacks de Python y los
-/// arranques de uvicorn). SoloWindows + release: en desarrollo se hereda la
-/// consola del terminal.
+/// en release Windows (sin consola: ahí caen los errores de arranque). Solo
+/// Windows + release: en desarrollo se hereda la consola del terminal.
 #[cfg(all(target_os = "windows", not(debug_assertions)))]
 fn create_err_log(data_dir: &std::path::Path) -> Option<std::fs::File> {
     std::fs::create_dir_all(data_dir).ok()?;
@@ -1000,7 +1080,7 @@ fn linux_instalado(app: &tauri::AppHandle) -> bool {
     app.path()
         .resource_dir()
         .ok()
-        .map(|dir| dir.join("runtime").is_dir())
+        .map(|dir| layout_instalado_en_recurso(&dir))
         .unwrap_or(false)
 }
 
@@ -1077,7 +1157,7 @@ pub fn run() {
                     .path()
                     .resource_dir()
                     .ok()
-                    .map(|dir| dir.join("runtime").is_dir())
+                    .map(|dir| layout_instalado_en_recurso(&dir))
                     .unwrap_or(false);
                 if installed {
                     let (hyprland, desktop) = escritorio_linux();
@@ -1109,27 +1189,144 @@ pub fn run() {
             #[cfg(windows)]
             set_taskbar_icon(&window);
 
-            let backend_path: PathBuf = if cfg!(debug_assertions) {
-                let manifest_dir = match option_env!("CARGO_MANIFEST_DIR") {
-                    Some(d) => PathBuf::from(d),
-                    None => {
-                        eprintln!("[openwave] CARGO_MANIFEST_DIR no definido");
-                        return Ok(());
-                    }
-                };
-                match manifest_dir.parent() {
-                    Some(p) => p.join("backend").join("main.py"),
-                    None => {
-                        eprintln!("[openwave] No se pudo resolver backend path");
-                        return Ok(());
-                    }
+            let es_debug = cfg!(debug_assertions);
+            let modo_raw = std::env::var(BACKEND_MODE_ENV).ok();
+            let modo = elegir_modo_backend(modo_raw.as_deref(), es_debug);
+            if let Some(raw) = modo_raw.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+                let reconocido =
+                    raw.eq_ignore_ascii_case("rust") || raw.eq_ignore_ascii_case("python");
+                if !reconocido {
+                    log_app_state(
+                        &app.state::<BackendState>(),
+                        &format!("OPENWAVE_BACKEND={raw} no reconocido; se usa Rust"),
+                    );
+                } else if raw.eq_ignore_ascii_case("python") && !es_debug {
+                    log_app_state(
+                        &app.state::<BackendState>(),
+                        "OPENWAVE_BACKEND=python se ignora en release; se usa Rust",
+                    );
                 }
-            } else {
-                match app.path().resource_dir() {
-                    Ok(dir) => dir.join("backend").join("main.py"),
-                    Err(e) => {
-                        eprintln!("[openwave] resource dir not found: {e}");
+            }
+            let manifest_dir = option_env!("CARGO_MANIFEST_DIR").map(PathBuf::from);
+            let repo_root = manifest_dir
+                .as_deref()
+                .and_then(|m| m.parent())
+                .map(Path::to_path_buf);
+            let resource_dir = app.path().resource_dir().ok();
+
+            // Resolver binario, directorio de datos de desarrollo y raíces de
+            // herramientas según el motor elegido.
+            let (backend_path, backend_dir, data_base_dir, raices_herramientas) = match modo {
+                BackendMode::Python => {
+                    let Some(repo) = repo_root.clone() else {
+                        log_app_state(
+                            &app.state::<BackendState>(),
+                            "CARGO_MANIFEST_DIR no definido: no se resuelve backend/main.py",
+                        );
                         return Ok(());
+                    };
+                    let path = repo.join("backend").join("main.py");
+                    if !path.is_file() {
+                        log_app_state(
+                            &app.state::<BackendState>(),
+                            &format!("no existe el backend Python {}", path.display()),
+                        );
+                        return Ok(());
+                    }
+                    let dir = path
+                        .parent()
+                        .map(Path::to_path_buf)
+                        .unwrap_or_else(|| PathBuf::from("."));
+                    let mut raices = vec![
+                        repo.join("build").join("staging-linux"),
+                        repo.join("build").join("staging"),
+                        repo.join("src-tauri").join("resources"),
+                        repo.clone(),
+                    ];
+                    if let Some(r) = resource_dir.clone() {
+                        raices.push(r);
+                    }
+                    (path, dir.clone(), dir, raices)
+                }
+                BackendMode::Rust => {
+                    if es_debug {
+                        let Some(repo) = repo_root.clone() else {
+                            log_app_state(
+                                &app.state::<BackendState>(),
+                                "CARGO_MANIFEST_DIR no definido: no se resuelve openwave-backend",
+                            );
+                            return Ok(());
+                        };
+                        let override_bin = std::env::var("OPENWAVE_BACKEND_BIN")
+                            .ok()
+                            .map(|v| v.trim().to_string())
+                            .filter(|v| !v.is_empty())
+                            .map(PathBuf::from)
+                            .filter(|p| p.is_file());
+                        let candidatos = candidatos_backend_rust(&repo, true);
+                        let path = match override_bin.or_else(|| primer_archivo(&candidatos)) {
+                            Some(p) => p,
+                            None => {
+                                log_app_state(
+                                    &app.state::<BackendState>(),
+                                    &format!(
+                                        "no se encontró openwave-backend en {} (ejecuta \
+                                         `cargo build -p openwave-backend` o activa \
+                                         OPENWAVE_BACKEND=python)",
+                                        candidatos
+                                            .first()
+                                            .map(|p| p.display().to_string())
+                                            .unwrap_or_else(|| "src-tauri/target".to_string())
+                                    ),
+                                );
+                                return Ok(());
+                            }
+                        };
+                        let dir = path
+                            .parent()
+                            .map(Path::to_path_buf)
+                            .unwrap_or_else(|| PathBuf::from("."));
+                        // En desarrollo los datos siguen junto al backend del
+                        // repo (backend/), no en target/debug.
+                        let data_base = {
+                            let code_dir = repo.join("backend");
+                            if code_dir.is_dir() {
+                                code_dir
+                            } else {
+                                dir.clone()
+                            }
+                        };
+                        let mut raices = vec![
+                            repo.join("build").join("staging-linux"),
+                            repo.join("build").join("staging"),
+                            repo.join("src-tauri").join("resources"),
+                            repo.clone(),
+                        ];
+                        if let Some(r) = resource_dir.clone() {
+                            raices.push(r);
+                        }
+                        (path, dir, data_base, raices)
+                    } else {
+                        let Some(res) = resource_dir.clone() else {
+                            log_app_state(
+                                &app.state::<BackendState>(),
+                                "resource dir not found: no se resuelve openwave-backend",
+                            );
+                            return Ok(());
+                        };
+                        let path = res.join("backend").join(BACKEND_BIN);
+                        if !path.is_file() {
+                            log_app_state(
+                                &app.state::<BackendState>(),
+                                &format!("no existe el backend Rust {}", path.display()),
+                            );
+                            return Ok(());
+                        }
+                        let dir = path
+                            .parent()
+                            .map(Path::to_path_buf)
+                            .unwrap_or_else(|| res.clone());
+                        (path, dir.clone(), dir, vec![res])
                     }
                 }
             };
@@ -1139,11 +1336,7 @@ pub fn run() {
             // log, base de datos, descargas y backend.err.log viven juntos,
             // tanto en desarrollo (backend/) como instalados
             // (%PROGRAMDATA%\OpenWave en Program Files).
-            let backend_dir = backend_path
-                .parent()
-                .map(|p| p.to_path_buf())
-                .unwrap_or_else(|| PathBuf::from("."));
-            let data_dir = resolve_data_dir(&backend_dir);
+            let data_dir = resolve_data_dir(&data_base_dir);
             reiniciar_log_app(&data_dir);
             {
                 let estado = app.state::<BackendState>();
@@ -1153,12 +1346,19 @@ pub fn run() {
             }
             log_app_state(
                 &app.state::<BackendState>(),
-                &format!("datos en {}", data_dir.display()),
+                &format!(
+                    "datos en {} (backend {})",
+                    data_dir.display(),
+                    match modo {
+                        BackendMode::Rust => "Rust",
+                        BackendMode::Python => "Python (desarrollo)",
+                    }
+                ),
             );
 
             // Reapertura rápida: esperar al backend anterior en vez de
             // abandonar el arranque. En desarrollo se reutiliza el que haya.
-            if !preparar_puerto(cfg!(debug_assertions), &app.state::<BackendState>()) {
+            if !preparar_puerto(es_debug, &app.state::<BackendState>()) {
                 return Ok(());
             }
 
@@ -1169,146 +1369,244 @@ pub fn run() {
             // los ficheros pequeños; las descargas van en segundo plano.
             let origenes_migracion = migrar_si_hace_falta(&data_dir).unwrap_or_default();
 
-            // Candidatos de intérprete, en orden:
-            //  1. runtime empaquetado (instalación Windows: Python embebido
-            //     con las dependencias en Lib\site-packages)
-            //  2. venv del proyecto (desarrollo)
-            //  3. python / python3 / py del PATH (desarrollo)
-            let mut python_paths: Vec<String> = Vec::new();
-            if let Some(runtime_dir) = backend_dir.parent().map(|p| p.join("runtime")) {
-                let runtime_python = if cfg!(target_os = "windows") {
-                    runtime_dir.join("python.exe")
-                } else {
-                    runtime_dir.join("bin").join("python3")
-                };
-                if runtime_python.exists() {
-                    python_paths.push(runtime_python.to_string_lossy().into_owned());
-                }
-            }
-
-            // El venv de desarrollo vive JUNTO AL BACKEND (`backend/venv`),
-            // no en la raíz del repo. Buscarlo en el padre hacía que se
-            // lanzara el `python` del sistema, sin dependencias.
-            let venv_python = {
-                let ruta = backend_dir
-                    .join("venv")
-                    .join(if cfg!(target_os = "windows") {
-                        "Scripts"
-                    } else {
-                        "bin"
-                    })
-                    .join(if cfg!(target_os = "windows") {
-                        "python.exe"
-                    } else {
-                        "python"
-                    });
-                if ruta.is_file() {
-                    ruta.to_string_lossy().to_string()
-                } else {
-                    String::new()
-                }
+            let tool_dirs = directorios_herramientas(&raices_herramientas);
+            let sep = if cfg!(target_os = "windows") {
+                ";"
+            } else {
+                ":"
             };
-
-            python_paths.extend([
-                venv_python,
-                "python".to_string(),
-                "python3".to_string(),
-                "py".to_string(),
-            ]);
-
-            // ffmpeg empaquetado al frente del PATH: yt-dlp (y cualquier
-            // otra herramienta) lo invoca por nombre sin recibir la ruta.
-            let ffmpeg_dir = backend_dir
-                .parent()
-                .map(|p| p.join("ffmpeg"))
-                .filter(|p| p.is_dir());
-
             let mut child = None;
-            for py in &python_paths {
-                if py.is_empty() {
-                    continue;
-                }
-                let mut cmd = Command::new(py);
-                cmd.arg(&backend_path);
-                // Directorio del intérprete (y el ffmpeg empaquetado) al
-                // frente del PATH para que yt-dlp hereda las herramientas.
-                // ";" en Windows, ":" en el resto de plataformas.
-                let sep = if cfg!(target_os = "windows") {
-                    ";"
-                } else {
-                    ":"
-                };
-                let old = std::env::var("PATH").unwrap_or_default();
-                let mut path_prefix: Vec<String> = Vec::new();
-                let py_path = std::path::Path::new(py.as_str());
-                if let Some(dir) = py_path.parent() {
-                    if !dir.as_os_str().is_empty() {
-                        path_prefix.push(dir.display().to_string());
-                    }
-                }
-                if let Some(dir) = &ffmpeg_dir {
-                    path_prefix.push(dir.display().to_string());
-                }
-                if !path_prefix.is_empty() {
-                    cmd.env("PATH", format!("{}{}{}", path_prefix.join(sep), sep, old));
-                }
-                cmd.env("OPENWAVE_DATA_DIR", &data_dir);
-                // El AppRun del AppImage exporta PYTHONHOME/PYTHONPATH
-                // apuntando a `usr/`; el intérprete empaquetado busca su
-                // stdlib junto al ejecutable y moría con «Failed to import
-                // encodings». El runtime es autocontenido: se ignoran.
-                cmd.env_remove("PYTHONHOME");
-                cmd.env_remove("PYTHONPATH");
-                // Ciclo de vida: Rust escribe «shutdown» (o cierra el pipe)
-                // y el backend sale ordenadamente. Solo se activa aquí; una
-                // ejecución manual de `python main.py` no se cierra sola.
-                cmd.env("OPENWAVE_LIFECYCLE_STDIN", "1");
-                cmd.env("OPENWAVE_APP_VERSION", env!("CARGO_PKG_VERSION"));
-                cmd.stdin(Stdio::piped());
 
-                // Grupo propio en Unix: al cerrar se puede limpiar también
-                // cualquier ffmpeg que haya lanzado una descarga.
-                #[cfg(unix)]
-                {
-                    use std::os::unix::process::CommandExt;
-                    cmd.process_group(0);
-                }
-
-                // En la app instalada (Windows release) no debe aparecer una
-                // consola: stdout va al vacío (todo lo importante ya cae en
-                // openwave.log) y stderr se guarda en backend.err.log para
-                // poder diagnosticar un arranque roto.
-                #[cfg(all(target_os = "windows", not(debug_assertions)))]
-                {
-                    use std::os::windows::process::CommandExt;
-                    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-                    cmd.creation_flags(CREATE_NO_WINDOW);
-                    cmd.stdout(Stdio::null());
-                    match create_err_log(&data_dir) {
-                        Some(f) => {
-                            cmd.stderr(Stdio::from(f));
-                        }
-                        None => {
-                            cmd.stderr(Stdio::null());
+            match modo {
+                BackendMode::Python => {
+                    // Candidatos de intérprete, en orden:
+                    //  1. runtime empaquetado antiguo (Python embebido)
+                    //  2. venv del proyecto (desarrollo)
+                    //  3. python / python3 / py del PATH (desarrollo)
+                    let mut python_paths: Vec<String> = Vec::new();
+                    if let Some(runtime_dir) = backend_dir.parent().map(|p| p.join("runtime")) {
+                        let runtime_python = if cfg!(target_os = "windows") {
+                            runtime_dir.join("python.exe")
+                        } else {
+                            runtime_dir.join("bin").join("python3")
+                        };
+                        if runtime_python.exists() {
+                            python_paths.push(runtime_python.to_string_lossy().into_owned());
                         }
                     }
-                }
 
-                match cmd.spawn() {
-                    Ok(c) => {
-                        log_app_state(
-                            &app.state::<BackendState>(),
-                            &format!("backend lanzado con {py} (pid {})", c.id()),
-                        );
-                        child = Some(c);
-                        break;
+                    // El venv de desarrollo vive JUNTO AL BACKEND
+                    // (`backend/venv`), no en la raíz del repo. Buscarlo en
+                    // el padre hacía que se lanzara el `python` del sistema,
+                    // sin dependencias.
+                    let venv_python = {
+                        let ruta = backend_dir
+                            .join("venv")
+                            .join(if cfg!(target_os = "windows") {
+                                "Scripts"
+                            } else {
+                                "bin"
+                            })
+                            .join(if cfg!(target_os = "windows") {
+                                "python.exe"
+                            } else {
+                                "python"
+                            });
+                        if ruta.is_file() {
+                            ruta.to_string_lossy().to_string()
+                        } else {
+                            String::new()
+                        }
+                    };
+
+                    python_paths.extend([
+                        venv_python,
+                        "python".to_string(),
+                        "python3".to_string(),
+                        "py".to_string(),
+                    ]);
+
+                    let ffmpeg_dir = backend_dir
+                        .parent()
+                        .map(|p| p.join("ffmpeg"))
+                        .filter(|p| p.is_dir());
+
+                    for py in &python_paths {
+                        if py.is_empty() {
+                            continue;
+                        }
+                        let mut cmd = Command::new(py);
+                        cmd.arg(&backend_path);
+                        let old = std::env::var("PATH").unwrap_or_default();
+                        let mut path_prefix: Vec<String> = Vec::new();
+                        let py_path = std::path::Path::new(py.as_str());
+                        if let Some(dir) = py_path.parent() {
+                            if !dir.as_os_str().is_empty() {
+                                path_prefix.push(dir.display().to_string());
+                            }
+                        }
+                        if let Some(dir) = &ffmpeg_dir {
+                            path_prefix.push(dir.display().to_string());
+                        }
+                        for dir in &tool_dirs {
+                            path_prefix.push(dir.display().to_string());
+                        }
+                        if !path_prefix.is_empty() {
+                            cmd.env("PATH", format!("{}{}{}", path_prefix.join(sep), sep, old));
+                        }
+                        cmd.env("OPENWAVE_DATA_DIR", &data_dir);
+                        // El AppRun del AppImage exporta PYTHONHOME/PYTHONPATH
+                        // apuntando a `usr/`; el intérprete empaquetado busca
+                        // su stdlib junto al ejecutable y moría con «Failed to
+                        // import encodings». El runtime es autocontenido: se
+                        // ignoran.
+                        cmd.env_remove("PYTHONHOME");
+                        cmd.env_remove("PYTHONPATH");
+                        // Ciclo de vida: Rust escribe «shutdown» (o cierra el
+                        // pipe) y el backend sale ordenadamente. Solo se
+                        // activa aquí; una ejecución manual de `python main.py`
+                        // no se cierra sola.
+                        cmd.env("OPENWAVE_LIFECYCLE_STDIN", "1");
+                        cmd.env("OPENWAVE_APP_VERSION", env!("CARGO_PKG_VERSION"));
+                        cmd.stdin(Stdio::piped());
+
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::process::CommandExt;
+                            cmd.process_group(0);
+                        }
+
+                        #[cfg(all(target_os = "windows", not(debug_assertions)))]
+                        {
+                            use std::os::windows::process::CommandExt;
+                            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                            cmd.creation_flags(CREATE_NO_WINDOW);
+                            cmd.stdout(Stdio::null());
+                            match create_err_log(&data_dir) {
+                                Some(f) => {
+                                    cmd.stderr(Stdio::from(f));
+                                }
+                                None => {
+                                    cmd.stderr(Stdio::null());
+                                }
+                            }
+                        }
+
+                        match cmd.spawn() {
+                            Ok(c) => {
+                                log_app_state(
+                                    &app.state::<BackendState>(),
+                                    &format!("backend Python lanzado con {py} (pid {})", c.id()),
+                                );
+                                child = Some(c);
+                                break;
+                            }
+                            Err(exc) => {
+                                log_app_state(
+                                    &app.state::<BackendState>(),
+                                    &format!("no se pudo lanzar {py}: {exc}"),
+                                );
+                                continue;
+                            }
+                        }
                     }
-                    Err(exc) => {
+                }
+                BackendMode::Rust => {
+                    let ytdlp =
+                        buscar_herramienta(&tool_dirs, &["yt-dlp.exe", "yt-dlp_linux", "yt-dlp"]);
+                    let qjs = buscar_herramienta(
+                        &tool_dirs,
+                        &[
+                            "qjs.exe",
+                            "qjs-windows-x86_64.exe",
+                            "qjs",
+                            "qjs-linux-x86_64",
+                        ],
+                    );
+                    let ffmpeg = buscar_herramienta(&tool_dirs, &["ffmpeg.exe", "ffmpeg"]);
+                    if ytdlp.is_none() {
                         log_app_state(
                             &app.state::<BackendState>(),
-                            &format!("no se pudo lanzar {py}: {exc}"),
+                            "yt-dlp no encontrado en el bundle/staging; se buscará en PATH",
                         );
-                        continue;
+                    }
+
+                    let mut cmd = Command::new(&backend_path);
+                    let old = std::env::var("PATH").unwrap_or_default();
+                    let mut path_prefix: Vec<String> = tool_dirs
+                        .iter()
+                        .map(|dir| dir.display().to_string())
+                        .collect();
+                    if let Some(dir) = backend_path.parent() {
+                        if !dir.as_os_str().is_empty() {
+                            let txt = dir.display().to_string();
+                            if !path_prefix.contains(&txt) {
+                                path_prefix.push(txt);
+                            }
+                        }
+                    }
+                    if !path_prefix.is_empty() {
+                        cmd.env("PATH", format!("{}{}{}", path_prefix.join(sep), sep, old));
+                    }
+                    if let Some(path) = &ytdlp {
+                        cmd.env("OPENWAVE_YTDLP", path);
+                    }
+                    if let Some(path) = &qjs {
+                        cmd.env("OPENWAVE_QJS", path);
+                    }
+                    if let Some(path) = &ffmpeg {
+                        cmd.env("OPENWAVE_FFMPEG", path);
+                    }
+                    cmd.env("OPENWAVE_DATA_DIR", &data_dir);
+                    // El AppRun del AppImage exporta PYTHONHOME/PYTHONPATH
+                    // apuntando a `usr/`; el backend ya no usa Python, pero se
+                    // limpian igualmente para no intoxicar subprocesos.
+                    cmd.env_remove("PYTHONHOME");
+                    cmd.env_remove("PYTHONPATH");
+                    cmd.env("OPENWAVE_LIFECYCLE_STDIN", "1");
+                    cmd.env("OPENWAVE_APP_VERSION", env!("CARGO_PKG_VERSION"));
+                    cmd.stdin(Stdio::piped());
+
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::process::CommandExt;
+                        cmd.process_group(0);
+                    }
+
+                    #[cfg(all(target_os = "windows", not(debug_assertions)))]
+                    {
+                        use std::os::windows::process::CommandExt;
+                        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                        cmd.creation_flags(CREATE_NO_WINDOW);
+                        cmd.stdout(Stdio::null());
+                        match create_err_log(&data_dir) {
+                            Some(f) => {
+                                cmd.stderr(Stdio::from(f));
+                            }
+                            None => {
+                                cmd.stderr(Stdio::null());
+                            }
+                        }
+                    }
+
+                    match cmd.spawn() {
+                        Ok(c) => {
+                            log_app_state(
+                                &app.state::<BackendState>(),
+                                &format!(
+                                    "backend Rust lanzado con {} (pid {})",
+                                    backend_path.display(),
+                                    c.id()
+                                ),
+                            );
+                            child = Some(c);
+                        }
+                        Err(exc) => {
+                            log_app_state(
+                                &app.state::<BackendState>(),
+                                &format!("no se pudo lanzar {}: {exc}", backend_path.display()),
+                            );
+                        }
                     }
                 }
             }
@@ -1319,8 +1617,9 @@ pub fn run() {
                     log_app_state(
                         &app.state::<BackendState>(),
                         &format!(
-                            "no se pudo iniciar el backend ({}): no hay intérprete válido",
-                            backend_path.display()
+                            "no se pudo iniciar el backend ({}): modo {:?}",
+                            backend_path.display(),
+                            modo
                         ),
                     );
                     return Ok(());
@@ -1623,6 +1922,115 @@ mod tests {
         let bloqueo = tmp.join("Program Files");
         std::fs::write(&bloqueo, "").unwrap();
         bloqueo.join("OpenWave").join("backend")
+    }
+
+    #[test]
+    fn modo_backend_por_entorno_y_release() {
+        use super::{elegir_modo_backend, BackendMode};
+        assert_eq!(elegir_modo_backend(None, true), BackendMode::Rust);
+        assert_eq!(elegir_modo_backend(None, false), BackendMode::Rust);
+        assert_eq!(elegir_modo_backend(Some("rust"), true), BackendMode::Rust);
+        assert_eq!(elegir_modo_backend(Some("RUST"), false), BackendMode::Rust);
+        assert_eq!(
+            elegir_modo_backend(Some("python"), true),
+            BackendMode::Python
+        );
+        // En release el interruptor de desarrollo se ignora.
+        assert_eq!(
+            elegir_modo_backend(Some("python"), false),
+            BackendMode::Rust
+        );
+        assert_eq!(elegir_modo_backend(Some("otro"), true), BackendMode::Rust);
+    }
+
+    #[test]
+    fn marca_layout_rust_marca_instalacion() {
+        use super::{es_instalado, layout_instalado_en_recurso, INSTALL_MARKER};
+        let tmp = dir_temp("layout-rust");
+        let app = tmp.join("app");
+        let backend = app.join("backend");
+        std::fs::create_dir_all(&backend).unwrap();
+        assert!(!layout_instalado_en_recurso(&app));
+        assert!(!es_instalado(&backend, false));
+
+        std::fs::write(app.join(INSTALL_MARKER), b"rust").unwrap();
+        assert!(layout_instalado_en_recurso(&app));
+        assert!(es_instalado(&backend, false));
+        assert!(es_instalado(&backend, true));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn es_instalado_soporta_program_files_y_runtime_legacy() {
+        use super::{es_instalado, INSTALL_MARKER};
+        assert!(es_instalado(
+            std::path::Path::new(r"C:\Program Files\OpenWave\backend"),
+            true
+        ));
+        assert!(es_instalado(
+            std::path::Path::new("/Program Files/OpenWave/backend"),
+            true
+        ));
+        assert!(!es_instalado(
+            std::path::Path::new(r"C:\Program Files\OpenWave\backend"),
+            false
+        ));
+        let tmp = dir_temp("layout-legacy");
+        let app = tmp.join("app");
+        let backend = app.join("backend");
+        std::fs::create_dir_all(&backend).unwrap();
+        assert!(!es_instalado(&backend, false));
+        std::fs::create_dir_all(app.join("runtime")).unwrap();
+        assert!(es_instalado(&backend, false));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let _ = INSTALL_MARKER;
+    }
+
+    #[test]
+    fn resuelve_binario_rust_y_herramientas_del_staging() {
+        use super::{
+            buscar_herramienta, candidatos_backend_rust, directorios_herramientas, primer_archivo,
+            BACKEND_BIN,
+        };
+        let tmp = dir_temp("layout-tools");
+        let repo = tmp.join("repo");
+        let debug_bin = repo
+            .join("src-tauri")
+            .join("target")
+            .join("debug")
+            .join(BACKEND_BIN);
+        let release_bin = repo
+            .join("src-tauri")
+            .join("target")
+            .join("release")
+            .join(BACKEND_BIN);
+        std::fs::create_dir_all(debug_bin.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(release_bin.parent().unwrap()).unwrap();
+        let cands = candidatos_backend_rust(&repo, true);
+        assert!(cands.contains(&debug_bin));
+        assert_eq!(primer_archivo(&cands), None);
+        std::fs::write(&release_bin, b"bin").unwrap();
+        assert_eq!(primer_archivo(&cands), Some(release_bin.clone()));
+        std::fs::write(&debug_bin, b"bin").unwrap();
+        assert_eq!(primer_archivo(&cands), Some(debug_bin));
+
+        let stage = repo.join("build").join("staging-linux");
+        let ytdlp = stage.join("yt-dlp").join("yt-dlp_linux");
+        let qjs = stage.join("qjs").join("qjs");
+        let ffmpeg = stage.join("ffmpeg").join("ffmpeg");
+        for p in [&ytdlp, &qjs, &ffmpeg] {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"tool").unwrap();
+        }
+        let dirs = directorios_herramientas(std::slice::from_ref(&stage));
+        assert_eq!(dirs.len(), 3);
+        assert_eq!(
+            buscar_herramienta(&dirs, &["yt-dlp_linux", "yt-dlp"]),
+            Some(ytdlp)
+        );
+        assert_eq!(buscar_herramienta(&dirs, &["qjs"]), Some(qjs));
+        assert_eq!(buscar_herramienta(&dirs, &["ffmpeg"]), Some(ffmpeg));
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

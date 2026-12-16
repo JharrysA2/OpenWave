@@ -1,6 +1,6 @@
 # 🎵 OpenWave — App de Música
 
-App de música de escritorio para Windows y Linux construida con **Tauri 2 + React 18** (frontend) y **FastAPI + ytmusicapi + yt-dlp** (backend Python).
+App de música de escritorio para Windows y Linux construida con **Tauri 2 + React 18** (frontend) y **backend Rust nativo** (`openwave-backend`, con `yt-dlp`, QuickJS-ng y `ffmpeg` pineados). El backend Python (`backend/`) se conserva en el repo como legado para desarrollo (`OPENWAVE_BACKEND=python`).
 
 - ✅ Streaming desde YouTube Music con **crossfade** (fade simultáneo A→B)
 - ✅ **Cola** con radio de YouTube Music, recomendaciones opcionales y feedback de reproducción
@@ -10,7 +10,7 @@ App de música de escritorio para Windows y Linux construida con **Tauri 2 + Rea
 - ✅ **Descarga automática** en segundo plano y reproducción **sin conexión** con MP3, portadas y letras locales
 - ✅ Interfaz oscura con paneles translúcidos y **blur** (`backdrop-filter`) en la barra del reproductor y las hojas
 - ✅ Paquetes para Windows (`.msi`) y Linux (`.deb`, `.AppImage` y `.pkg.tar.zst` de Arch)
-- ✅ Suite de pruebas: **1160 tests unitarios** de frontend (Vitest, 69 ficheros), **705 tests** de backend (Pytest, 29 ficheros) y **19 tests** de Rust
+- ✅ Suite de pruebas: **1160 tests unitarios** de frontend (Vitest, 69 ficheros), backend Rust (`cargo test -p openwave-backend`) y backend Python legado (Pytest)
 
 ---
 
@@ -53,7 +53,7 @@ chmod +x OpenWave_<versión>_amd64.AppImage
 sudo pacman -U openwave-<versión>-1-x86_64.pkg.tar.zst
 ```
 
-El paquete de Arch declara las dependencias de ejecución (`gtk3`, `webkit2gtk-4.1`, GStreamer y sus plugins de vídeo) y tiene `nodejs` como dependencia opcional para que `yt-dlp` resuelva los retos de YouTube al descargar en máxima calidad. Los paquetes Linux incluyen el backend Python y `ffmpeg` propios.
+El paquete de Arch declara las dependencias de ejecución (`gtk3`, `webkit2gtk-4.1`, GStreamer y sus plugins de vídeo) y `nodejs` solo como runtime JS alternativo. Los paquetes Linux incluyen el backend Rust (`openwave-backend`), `yt-dlp` standalone 2026.11.23, QuickJS-ng 0.18.0 y `ffmpeg` propios, además de sus licencias. `yt-dlp_linux` requiere glibc 2.17+ (x86_64).
 
 **Actualizaciones**: la app no tiene actualizador automático. Descarga el paquete más reciente e instálalo por encima de la versión anterior; los datos se conservan.
 
@@ -72,7 +72,7 @@ La app no recopila ni envía telemetría.
 
 - [Node.js](https://nodejs.org/) `^20.19.0` o `>=22.12.0` para Vite 7 (el CI usa Node 24)
 - [Rust](https://rustup.rs/) estable
-- [Python](https://python.org/) 3.12+ para desarrollo (el CI usa 3.12; los runtimes empaquetados usan 3.14.7 en Windows y 3.14.9 en Linux)
+- [Python](https://python.org/) 3.12+ solo si se usa el backend Python legado (`OPENWAVE_BACKEND=python` en desarrollo o sus tests)
 - Windows: [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) y [WebView2](https://developer.microsoft.com/es-es/microsoft-edge/webview2/)
 - Linux: dependencias de Tauri 2 (GTK 3, WebKitGTK 4.1, libsoup 3), GStreamer y `ffmpeg`; para empaquetar Arch, `makepkg` y `fakeroot`
 
@@ -84,15 +84,16 @@ La app no recopila ni envía telemetría.
 # 1. Frontend
 npm install
 
-# 2. Backend (entorno virtual en backend/venv)
-python3 -m venv backend/venv
-backend/venv/bin/python -m pip install -r backend/requirements.txt
+# 2. Backend Rust
+(cd src-tauri && cargo build -p openwave-backend)
 
 # 3. Ejecutar en desarrollo
 npm run tauri dev
 ```
 
-`npm run tauri dev` inicia Vite y la app; en desarrollo Rust arranca el backend con `backend/venv` (o con el Python del `PATH` si no existe el entorno). También se puede ejecutar el backend por separado con `backend/venv/bin/python backend/main.py` (escucha en `http://127.0.0.1:8765`).
+`npm run tauri dev` inicia Vite y la app; en desarrollo Rust arranca el binario `openwave-backend` (busca `yt-dlp`, `qjs` y `ffmpeg` en `build/staging-linux`/`build/staging` o en el `PATH`; `./scripts/prepare-runtime.sh` deja las herramientas pineadas en `build/staging-linux`). El backend también se puede ejecutar por separado con `src-tauri/target/debug/openwave-backend` (escucha en `http://127.0.0.1:8765`).
+
+Para validar el backend Python legado durante la transición, compílalo y arranca con `OPENWAVE_BACKEND=python npm run tauri dev` (requiere `backend/venv`; el valor `python` se ignora en builds release).
 
 > 💡 En Windows también existe `start.bat`, que prepara un entorno y arranca backend + app.
 
@@ -122,10 +123,10 @@ npm run tauri dev
 | Script | Descripción |
 | --- | --- |
 | `scripts/package-linux.sh` | Construye `.deb`, `.AppImage` y el paquete de Arch (`--no-arch` omite Arch) |
-| `scripts/prepare-runtime.sh` | Prepara `build/staging-linux` con backend, CPython portable y `ffmpeg` pineados |
+| `scripts/prepare-runtime.sh` | Prepara `build/staging-linux` con `openwave-backend`, `yt-dlp` 2026.11.23, QuickJS-ng 0.18.0, `ffmpeg` y licencias pineados |
 | `scripts/package-arch.sh` | Empaqueta Arch con `PKGBUILD` (`--no-build` reutiliza artefactos) |
 | `scripts/package-windows.ps1` | Construye y verifica el MSI completo en Windows |
-| `scripts/prepare-runtime.ps1` | Prepara Python embebido, dependencias y `ffmpeg` para Windows |
+| `scripts/prepare-runtime.ps1` | Prepara `openwave-backend.exe`, `yt-dlp.exe`, QuickJS-ng, `ffmpeg.exe` y licencias para Windows |
 | `scripts/verify-msi.ps1` | Comprobaciones estáticas del MSI compilado (payload, manifiestos e iconos) |
 | `scripts/install-msi.ps1` | Descarga e instala el MSI de una release; con `-Launch` arranca y comprueba `/health` |
 | `scripts/package-appx.ps1` | Construye el paquete MSIX/APPX de identidad desde `packaging/appx/` |
@@ -166,18 +167,19 @@ openwave/
 │   ├── i18n/                traducciones (es/en)
 │   ├── icons/               iconos SVG
 │   └── dynamic-theme.css    tema dinámico
-├── backend/                 Backend Python (FastAPI)
+├── backend/                 Backend Python legado (FastAPI; no se empaqueta)
 │   ├── main.py              entrada, /health y proxy de miniaturas
 │   ├── routes/              búsqueda, canciones, streaming, descargas, vídeo,
 │   │                        letras, playlists, historial, caché, cookies, identidad
 │   ├── db.py, config.py     persistencia y rutas de datos
 │   ├── streaming.py, downloads.py, lyrics.py, video_fondo.py, videoclip.py
 │   ├── requirements.txt     dependencias de desarrollo
-│   ├── requirements-runtime.txt  dependencias del runtime empaquetado
+│   ├── requirements-runtime.txt  dependencias del backend Python legado
 │   └── test_*.py            tests de Pytest
 ├── src-tauri/               Tauri 2 (Rust)
 │   ├── src/main.rs          entry point y workarounds de WebKitGTK
-│   ├── src/lib.rs           backend, ventana, instancia única, ciclo de vida
+│   ├── src/lib.rs           lanza openwave-backend, ventana, instancia única, ciclo de vida
+│   ├── backend/             Backend Rust (openwave-backend): DB, YTMusic, streaming, letras, vídeo
 │   ├── vendor/wry/          wry 0.54.3 parcheado (ajustes de WebKitGTK antes de la WebView)
 │   ├── tauri.conf.json      configuración base
 │   ├── tauri.linux.conf.json configuración de empaquetado Linux
@@ -200,8 +202,8 @@ openwave/
 - **Playwright** — suite e2e en `e2e/` (navegación, búsqueda, reproductor, ajustes y biblioteca)
 - **Ruff** — linter y formatter del backend Python
 - **Pytest** — 705 tests del backend en 29 ficheros (rutas, DB, streaming, descargas, letras, vídeo, seguridad y utilidades)
-- **Cargo test** — 19 tests de Rust
-- **GitHub Actions CI** — frontend (Node 24): `eslint`, Prettier, Vitest y build; backend (Python 3.12): `ruff check`, `ruff format --check` y Pytest
+- **Cargo test** — tests del backend Rust con `cargo test -p openwave-backend` (sin dependencias GUI)
+- **GitHub Actions CI** — frontend (Node 24): `eslint`, Prettier, Vitest y build; backend Rust: `cargo fmt --all --check` y `cargo test -p openwave-backend`; backend Python legado: `ruff check`, `ruff format --check` y Pytest
 
 Gates locales del repo:
 
@@ -211,7 +213,7 @@ npx eslint src
 npx prettier --check "src/**/*.{js,jsx}"
 npm run build
 cd backend && ../backend/venv/bin/python -m pytest -q && ../backend/venv/bin/python -m ruff check . && ../backend/venv/bin/python -m ruff format --check .
-cd src-tauri && cargo fmt --check && cargo test
+cd src-tauri && cargo fmt --all --check && cargo test -p openwave-backend --no-fail-fast
 ```
 
 ---

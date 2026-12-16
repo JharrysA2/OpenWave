@@ -68,6 +68,18 @@ async fn import_playlists(State(state): State<AppState>, body: Bytes) -> ApiResu
     Ok(Json(json!({ "ok": true, "restored": restored })))
 }
 
+/// Campo opcional trivalente: ausente (`None`), `null` explícito
+/// (`Some(None)`) o cadena (`Some(Some(texto))`). Un `null` limpia el valor,
+/// igual que el PUT del backend Python.
+fn optional_string_field<'a>(body: &'a Value, key: &str) -> Option<Option<&'a str>> {
+    match body.get(key) {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(Value::String(texto)) => Some(Some(texto.as_str())),
+        Some(_) => Some(None),
+    }
+}
+
 async fn update_playlist(
     State(state): State<AppState>,
     Path(pid): Path<i64>,
@@ -75,9 +87,12 @@ async fn update_playlist(
 ) -> ApiResult<Json<Value>> {
     let parsed = parse_json_body(&body)?;
     let name = parsed.get("name").and_then(Value::as_str);
-    let color = parsed.get("color").and_then(Value::as_str);
-    let cover = parsed.get("cover").and_then(Value::as_str);
-    state.db().update_playlist(pid, name, color, cover).await?;
+    let color = optional_string_field(&parsed, "color");
+    let cover = optional_string_field(&parsed, "cover");
+    state
+        .db()
+        .update_playlist_fields(pid, name.map(Some), color, cover)
+        .await?;
     Ok(Json(json!({ "ok": true })))
 }
 

@@ -42,9 +42,9 @@ Se ejecuta desde WSL; la app empaquetada vive en
 - [ ] `npx eslint src` — 0 errores
 - [ ] `npx prettier --check "src/**/*.{js,jsx}"`
 - [ ] `npm run build`
-- [ ] `backend/venv/bin/python -m pytest -q`
-- [ ] `backend/venv/bin/python -m ruff check .` y `ruff format --check .`
-- [ ] `cargo check --release` (en `src-tauri/`)
+- [ ] `cd src-tauri && cargo fmt --all --check && cargo test -p openwave-backend --no-fail-fast`
+- [ ] `cd src-tauri && cargo check --release`
+- [ ] Backend Python legado: `backend/venv/bin/python -m pytest -q`, `ruff check .` y `ruff format --check .`
 
 ## 2. CHANGELOG y README
 
@@ -67,11 +67,14 @@ Se ejecuta desde WSL; la app empaquetada vive en
 ## 4. MSI (solo vía local)
 
 - [ ] `scripts/sync-windows` (Windows en el mismo commit).
-- [ ] Rebuild SIN `-SkipRuntime` si cambió el backend: cerrar la app y
-      relanzar `package-windows.ps1` + `verify-msi.ps1` (78/78).
+- [ ] Rebuild SIN `-SkipRuntime` si cambió el backend Rust
+      (`src-tauri/backend`): cerrar la app y relanzar `package-windows.ps1` +
+      `verify-msi.ps1` (82/82). El staging ya no empaqueta CPython: incluye
+      `backend\openwave-backend.exe`, `yt-dlp\yt-dlp.exe`, `qjs\qjs.exe`,
+      `ffmpeg\ffmpeg.exe`, `licenses\` y `.openwave-installed`.
 - [ ] Instalar con UAC (`scripts/install-msi.ps1 -MsiPath ... -Launch`), o
       `Start-Process msiexec -Verb RunAs -Wait -PassThru`), verificar el hash
-      del `songs.py`/`main.py` instalado contra el repo y `GET /health` → 200.
+      del `openwave-backend.exe` instalado contra el staging/repo y `GET /health` → 200.
 - [ ] Anotar el sha256 del MSI para las notas de la release.
 
 ## 5. Release en GitHub

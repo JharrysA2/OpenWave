@@ -23,6 +23,7 @@ pub type ByteStream = Pin<Box<dyn Stream<Item = Result<Bytes, std::io::Error>> +
 /// Miniatura con dimensiones (array `thumbnails[]` del frontend).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Thumbnail {
+    #[serde(default)]
     pub url: String,
     #[serde(default)]
     pub width: u32,
@@ -86,6 +87,7 @@ pub struct HistoryEntry {
 
 /// Fila de historial devuelta por la BD (incluye contador y última fecha).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HistoryItem {
     #[serde(flatten)]
     pub entry: HistoryEntry,
@@ -402,6 +404,19 @@ pub trait DatabaseService: Send + Sync {
         color: Option<&str>,
         cover: Option<&str>,
     ) -> ApiResult<()>;
+    /// Variante trivalente para distinguir campo ausente (`None`) de `null`
+    /// explícito (`Some(None)`), como el PUT de Python: `null` limpia el valor.
+    /// Por defecto delega en `update_playlist` para no romper mocks antiguos.
+    async fn update_playlist_fields(
+        &self,
+        id: i64,
+        name: Option<Option<&str>>,
+        color: Option<Option<&str>>,
+        cover: Option<Option<&str>>,
+    ) -> ApiResult<()> {
+        self.update_playlist(id, name.flatten(), color.flatten(), cover.flatten())
+            .await
+    }
     async fn delete_playlist(&self, id: i64) -> ApiResult<()>;
     async fn get_playlist_songs(&self, id: i64) -> ApiResult<Vec<PlaylistSong>>;
     async fn add_playlist_songs(

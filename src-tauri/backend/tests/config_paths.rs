@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use openwave_backend::config::{
     dir_writable, is_installed, resolve_data_dir, resolve_log_file, AppConfig, DataEnv,
+    INSTALL_MARKER,
 };
 
 fn tempdir() -> tempfile::TempDir {
@@ -139,6 +140,27 @@ fn runtime_hermano_marca_instalacion() {
     std::fs::create_dir_all(&backend).unwrap();
     assert!(!is_installed(&backend, false));
     std::fs::create_dir_all(tmp.path().join("app").join("runtime")).unwrap();
+    assert!(is_installed(&backend, false));
+    assert!(is_installed(&backend, true));
+
+    let mut env = entorno_vacio();
+    env.xdg_data_home = Some(tmp.path().join("xdg").display().to_string());
+    assert_eq!(
+        resolve_data_dir(&backend, &env),
+        tmp.path().join("xdg").join("OpenWave")
+    );
+}
+
+#[test]
+fn marca_layout_rust_marca_instalacion() {
+    let tmp = tempdir();
+    let backend = tmp.path().join("app").join("backend");
+    std::fs::create_dir_all(&backend).unwrap();
+    assert!(!is_installed(&backend, false));
+
+    // El nuevo layout empaquetado (Rust + yt-dlp + QuickJS + ffmpeg) lleva
+    // una marca explícita junto a backend/.
+    std::fs::write(tmp.path().join("app").join(INSTALL_MARKER), b"rust").unwrap();
     assert!(is_installed(&backend, false));
     assert!(is_installed(&backend, true));
 

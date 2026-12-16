@@ -219,7 +219,8 @@ impl AppState {
         Self::builder(config).build()
     }
 
-    /// Construcción para tests con servicios stub por defecto.
+    /// Construcción para tests con los servicios reales sobre el directorio
+    /// temporal indicado por `config`.
     pub fn for_tests(config: AppConfig) -> Self {
         Self::builder(config)
             .build()

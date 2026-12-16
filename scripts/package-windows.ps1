@@ -7,8 +7,9 @@
      diálogo de licencia) + licencia.rtf (para revisión).
   1b. scripts\generate-installer-art.ps1 -> build\windows\banner.bmp y
      dialog.bmp (gráficos de marca del asistente).
-  2. scripts\prepare-runtime.ps1  -> build\staging con Python embebido,
-     dependencias y ffmpeg (se salta si el marcador .ready está vigente).
+  2. scripts\prepare-runtime.ps1  -> build\staging con backend Rust,
+     yt-dlp, QuickJS-ng, ffmpeg y licencias (se salta si el marcador .ready
+     está vigente).
   2b. scripts\package-appx.ps1    -> build\windows\openwave-identity.msix/.cer
      (paquete sparse de identidad: un solo grupo «OpenWave» en el Task
      Manager; va al MSI via bundle.resources y lo registra la SAC
@@ -87,6 +88,17 @@ try {
     $marker = Join-Path $root 'build\staging\.ready'
     if (-not (Test-Path -LiteralPath $marker)) {
         throw 'build\staging no esta preparado: ejecuta scripts\prepare-runtime.ps1 sin -SkipRuntime.'
+    }
+    foreach ($req in @(
+        (Join-Path $root 'build\staging\backend\openwave-backend.exe'),
+        (Join-Path $root 'build\staging\yt-dlp\yt-dlp.exe'),
+        (Join-Path $root 'build\staging\qjs\qjs.exe'),
+        (Join-Path $root 'build\staging\ffmpeg\ffmpeg.exe'),
+        (Join-Path $root 'build\staging\.openwave-installed')
+    )) {
+        if (-not (Test-Path -LiteralPath $req)) {
+            throw "build\staging incompleto: falta $req (relanza scripts\prepare-runtime.ps1 -Force)."
+        }
     }
 
     # ── 2b. Paquete sparse de identidad (plan C: agrupacion en TV) ────

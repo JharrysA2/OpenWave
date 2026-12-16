@@ -119,13 +119,14 @@ async fn video_id_invalido_devuelve_400_code() {
 }
 
 #[tokio::test]
-async fn stubs_devuelven_error_controlado_501() {
+async fn rutas_reales_responden_sin_501() {
     let app = TestApp::new();
-    let (status, _, body) = app.get("/search?q=prueba").await;
-    assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+    let (status, _, body) = app.get("/cache/stats").await;
+    assert_eq!(status, StatusCode::OK);
     let data = json_body(&body);
-    assert!(data["detail"].as_str().unwrap().contains("No implementado"));
-    assert_eq!(data["code"], "E-SRV-01");
+    assert!(data["stream"].is_u64());
+    assert!(data["disk"].is_u64());
+    assert_eq!(data["code"], Value::Null);
 
     let (status, _, body) = app
         .send(
@@ -135,8 +136,8 @@ async fn stubs_devuelven_error_controlado_501() {
             Some(r#"{"videoId":"abc","title":"t"}"#),
         )
         .await;
-    assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(json_body(&body)["code"], "E-SRV-01");
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json_body(&body), json!({"ok": true}));
 }
 
 #[tokio::test]
@@ -368,8 +369,8 @@ async fn rate_limit_429_lleva_code_y_retry_after() {
                 None,
             )
             .await;
-        assert_eq!(status, StatusCode::NOT_IMPLEMENTED, "petición {i}");
-        assert_eq!(json_body(&body)["code"], "E-SRV-01");
+        assert_eq!(status, StatusCode::OK, "petición {i}");
+        assert_eq!(json_body(&body)["ok"], true);
     }
     let (status, headers, body) = app
         .send(
@@ -496,7 +497,34 @@ async fn appstate_permite_inyectar_mocks_en_tests() {
 
 #[tokio::test]
 async fn todas_las_rutas_estan_registradas() {
+    use axum::body::Body;
+    use axum::http::Request;
+    use tower::ServiceExt;
+
     let app = TestApp::new();
+
+    // Las rutas SSE de progreso no se pueden consumir hasta el final: se
+    // comprueba que responden sin que el fallback de 404 las capture.
+    async fn solo_estado(router: &Router, method: Method, uri: &str) -> StatusCode {
+        let request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .body(Body::empty())
+            .expect("request válido");
+        router.clone().oneshot(request).await.unwrap().status()
+    }
+    for uri in [
+        "/download/progress/album/MPREb",
+        "/download/progress/abc",
+        "/video/progress/abc",
+    ] {
+        assert_eq!(
+            solo_estado(&app.router, Method::GET, uri).await,
+            StatusCode::OK,
+            "{uri}"
+        );
+    }
+
     let gets = [
         "/cache/stats",
         "/search?q=x",
@@ -506,124 +534,74 @@ async fn todas_las_rutas_estan_registradas() {
         "/home/for-you",
         "/home/albums",
         "/home/trending-fixed",
-        "/song/album/abc",
+        "/song/album/mal.id",
         "/album/MPREb_x",
         "/artist/UC123",
         "/artist/UC123/albums",
         "/artist/UC123/songs",
-        "/song/details/abc",
+        "/song/details/mal.id",
         "/artist/related/UC123",
-        "/queue/abc",
-        "/stream-url/abc",
-        "/stream/quality/abc",
-        "/stream/exists/abc",
-        "/stream/play/abc",
-        "/stream/abc",
-        "/stream/prefetch/abc",
-        "/download/progress/album/MPREb",
-        "/download/progress/abc",
+        "/queue/mal.id",
+        "/stream-url/mal.id",
+        "/stream/quality/mal.id",
+        "/stream/exists/mal.id",
+        "/stream/play/mal.id",
+        "/stream/mal.id",
+        "/stream/prefetch/mal.id",
         "/downloads",
         "/playlists",
         "/playlists/1/songs",
         "/history",
         "/lyrics/local/abc",
-        "/lyrics/search?title=x&artist=y",
-        "/lyrics/abc",
+        "/lyrics/search?title=x&artist=y&source=musixmatch",
+        "/lyrics/mal.id",
         "/settings/cookies",
         "/settings/identity",
-        "/video/progress/abc",
-        "/video/status/abc",
-        "/video/file/abc",
+        "/video/status/mal.id",
+        "/video/file/mal.id",
         "/videos",
     ];
     for uri in gets {
-        let (status, _, _) = app.get(uri).await;
+        let (status, _, body) = app.get(uri).await;
         assert_ne!(status, StatusCode::NOT_FOUND, "GET {uri}");
         assert_ne!(status, StatusCode::METHOD_NOT_ALLOWED, "GET {uri}");
+        assert_ne!(status, StatusCode::NOT_IMPLEMENTED, "GET {uri}");
+        if status == StatusCode::NOT_FOUND {
+            let data = json_body(&body);
+            let detalle = data["detail"].as_str().unwrap_or("");
+            assert_ne!(detalle, "Not Found", "GET {uri} cayó en el fallback 404");
+        }
     }
 
-    let bodies: &[(Method, &str, &str, &str)] = &[
-        (Method::POST, "/cache/clear", "", "cache.clear_all"),
+    let bodies: &[(Method, &str, &str)] = &[
+        (Method::POST, "/cache/clear", ""),
         (
             Method::POST,
             "/queue/feedback",
             r#"{"videoId":"abc","action":"skip"}"#,
-            "db.record_feedback",
         ),
-        (
-            Method::POST,
-            "/download/abc",
-            "{}",
-            "downloads.start_download",
-        ),
-        (
-            Method::POST,
-            "/downloads/album",
-            r#"{"tracks":[{"videoId":"abc"}]}"#,
-            "downloads.start_album_download",
-        ),
-        (
-            Method::POST,
-            "/downloads/delete",
-            r#"{"videoIds":["abc"]}"#,
-            "downloads.delete_downloads",
-        ),
-        (
-            Method::POST,
-            "/playlists",
-            r#"{"name":"x"}"#,
-            "db.create_playlist",
-        ),
-        (
-            Method::POST,
-            "/playlists/import",
-            r#"{"playlists":[]}"#,
-            "db.import_playlists",
-        ),
+        (Method::POST, "/download/mal.id", "{}"),
+        (Method::POST, "/downloads/album", r#"{"tracks":[]}"#),
+        (Method::POST, "/downloads/delete", r#"{"videoIds":["abc"]}"#),
+        (Method::POST, "/playlists", r#"{"name":"x"}"#),
+        (Method::POST, "/playlists/import", r#"{"playlists":[]}"#),
         (
             Method::POST,
             "/playlists/1/songs",
             r#"{"videoIds":["abc"]}"#,
-            "db.add_playlist_songs",
         ),
         (
             Method::POST,
             "/playlists/1/reorder",
             r#"{"videoIds":["abc"]}"#,
-            "db.reorder_playlist",
         ),
-        (
-            Method::POST,
-            "/history",
-            r#"{"videoId":"abc","title":"t"}"#,
-            "db.log_history",
-        ),
-        (
-            Method::POST,
-            "/history/import",
-            r#"{"entries":[]}"#,
-            "db.import_history",
-        ),
-        (
-            Method::POST,
-            "/settings/cookies/check",
-            "",
-            "cookies.check_saved",
-        ),
-        (
-            Method::POST,
-            "/settings/identity/repair",
-            "",
-            "identity.repair",
-        ),
-        (
-            Method::POST,
-            "/video/prepare/abc",
-            "",
-            "video_background.quality_sufficient",
-        ),
+        (Method::POST, "/history", r#"{"videoId":"abc","title":"t"}"#),
+        (Method::POST, "/history/import", r#"{"entries":[]}"#),
+        (Method::POST, "/settings/cookies/check", ""),
+        (Method::POST, "/settings/identity/repair", ""),
+        (Method::POST, "/video/prepare/mal.id", ""),
     ];
-    for (method, uri, body, esperado) in bodies {
+    for (method, uri, body) in bodies {
         let (status, _, response) = app
             .send(
                 method.clone(),
@@ -634,17 +612,18 @@ async fn todas_las_rutas_estan_registradas() {
             .await;
         assert_ne!(status, StatusCode::NOT_FOUND, "{method} {uri}");
         assert_ne!(status, StatusCode::METHOD_NOT_ALLOWED, "{method} {uri}");
-        if *esperado != "?" {
+        assert_ne!(status, StatusCode::NOT_IMPLEMENTED, "{method} {uri}");
+        if status == StatusCode::NOT_FOUND {
             let data = json_body(&response);
             let detalle = data["detail"].as_str().unwrap_or("");
-            assert!(
-                detalle.contains(esperado),
-                "{method} {uri}: detalle {detalle:?} no contiene {esperado:?}"
+            assert_ne!(
+                detalle, "Not Found",
+                "{method} {uri} cayó en el fallback 404"
             );
         }
     }
 
-    let (status, _, _) = app
+    let (status, _, body) = app
         .send(
             Method::PUT,
             "/settings/cookies",
@@ -652,11 +631,13 @@ async fn todas_las_rutas_estan_registradas() {
             Some(r#"{"content":""}"#),
         )
         .await;
-    assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
-    let (status, _, _) = app
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json_body(&body)["ok"], false);
+    let (status, _, body) = app
         .send(Method::PUT, "/playlists/1", &[], Some(r#"{"name":"n"}"#))
         .await;
-    assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json_body(&body), json!({"ok": true}));
 
     for uri in [
         "/playlists/1",
@@ -671,8 +652,9 @@ async fn todas_las_rutas_estan_registradas() {
         let (status, _, _) = app.send(Method::DELETE, uri, &[], None).await;
         assert_ne!(status, StatusCode::NOT_FOUND, "DELETE {uri}");
         assert_ne!(status, StatusCode::METHOD_NOT_ALLOWED, "DELETE {uri}");
+        assert_ne!(status, StatusCode::NOT_IMPLEMENTED, "DELETE {uri}");
     }
-    let (status, _, _) = app
+    let (status, _, body) = app
         .send(
             Method::DELETE,
             "/history",
@@ -680,7 +662,8 @@ async fn todas_las_rutas_estan_registradas() {
             Some(r#"{"videoIds":["abc"]}"#),
         )
         .await;
-    assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json_body(&body), json!({"ok": true}));
 }
 
 #[tokio::test]

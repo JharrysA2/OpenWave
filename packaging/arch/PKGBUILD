@@ -2,7 +2,8 @@
 #
 # No recompila nada: empaqueta los artefactos del propio repo.
 #   src-tauri/target/release/OpenWave            npx tauri build --no-bundle
-#   build/staging-linux/{backend,runtime,ffmpeg} scripts/prepare-runtime.sh
+#   build/staging-linux/{backend,yt-dlp,qjs,ffmpeg,licenses}
+#                                                scripts/prepare-runtime.sh
 #   packaging/linux/openwave                     lanzador de terminal
 #   packaging/linux/openwave.desktop             plantilla de escritorio
 #
@@ -17,13 +18,13 @@ arch=(x86_64)
 url="https://github.com/JharrysA2/OpenWave"
 license=(GPL-3.0-or-later)
 # webkit2gtk-4.1 y gtk3: ventana Tauri. gst-*: vídeo de fondo (H.264).
+# El runtime JS (QuickJS-ng) va incluido; nodejs queda como alternativa.
 depends=(gtk3 webkit2gtk-4.1 gstreamer gst-plugins-good gst-libav hicolor-icon-theme util-linux)
-optdepends=('nodejs: resolver los retos de YouTube y descargar audio en la máxima calidad')
+optdepends=('nodejs: runtime JS alternativo si se prefiere al QuickJS-ng incluido')
 install=openwave.install
-# El strip de makepkg depura TODO lo que encuentra en $pkgdir y rompe el
-# intérprete de python-build-standalone («.dynstr no está en el segmento» →
-# «symbol lookup error» al ejecutar python3). El paquete se queda con el
-# mismo payload que el .deb, que ya es el que funciona.
+# El strip de makepkg depura TODO lo que encuentra en $pkgdir y puede romper
+# binarios empaquetados ya estriados (yt-dlp onefile/PyInstaller, ffmpeg).
+# El paquete se queda con el mismo payload que el .deb, que ya funciona.
 options=(!strip)
 source=()
 sha256sums=()
@@ -41,7 +42,8 @@ build() {
 
 package() {
   # El binario localiza sus recursos en ../lib/OpenWave, el mismo layout que
-  # en el .deb: backend/, runtime/ (intérprete) y ffmpeg/ empaquetados.
+  # en el .deb: backend/ (openwave-backend), yt-dlp/, qjs/, ffmpeg/,
+  # licenses/ y la marca .openwave-installed.
   install -Dm755 "$_raiz/src-tauri/target/release/OpenWave" \
     "$pkgdir/usr/bin/OpenWave"
   install -Dm755 "$_raiz/packaging/linux/openwave" "$pkgdir/usr/bin/openwave"
@@ -59,7 +61,10 @@ package() {
 
   install -d "$pkgdir/usr/lib/OpenWave"
   cp -a "$_raiz/build/staging-linux/backend" "$pkgdir/usr/lib/OpenWave/backend"
-  cp -a "$_raiz/build/staging-linux/runtime" "$pkgdir/usr/lib/OpenWave/runtime"
+  cp -a "$_raiz/build/staging-linux/yt-dlp" "$pkgdir/usr/lib/OpenWave/yt-dlp"
+  cp -a "$_raiz/build/staging-linux/qjs" "$pkgdir/usr/lib/OpenWave/qjs"
   cp -a "$_raiz/build/staging-linux/ffmpeg" "$pkgdir/usr/lib/OpenWave/ffmpeg"
+  cp -a "$_raiz/build/staging-linux/licenses" "$pkgdir/usr/lib/OpenWave/licenses"
+  cp -a "$_raiz/build/staging-linux/.openwave-installed" "$pkgdir/usr/lib/OpenWave/.openwave-installed"
   install -Dm644 "$_raiz/LICENSE" "$pkgdir/usr/lib/OpenWave/LICENSE"
 }

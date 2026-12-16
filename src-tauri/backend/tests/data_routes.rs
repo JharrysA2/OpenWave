@@ -72,6 +72,38 @@ async fn playlists_listado_creacion_actualizacion_y_borrado() {
         .await;
     assert_eq!(status, StatusCode::OK);
 
+    // Un null explícito limpia cover/color (paridad con el PUT de Python).
+    let (status, _, _) = app
+        .send(
+            Method::PUT,
+            "/playlists/1",
+            &[],
+            Some(r#"{"cover":null,"color":null}"#),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let lista = json_body(&app.get("/playlists").await.2);
+    let limpia = lista
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == 1)
+        .unwrap();
+    assert_eq!(limpia["name"], "Renombrada");
+    assert_eq!(limpia["cover"], Value::Null);
+    assert_eq!(limpia["color"], Value::Null);
+
+    // Restaurar para el resto de la prueba.
+    let (status, _, _) = app
+        .send(
+            Method::PUT,
+            "/playlists/1",
+            &[],
+            Some(r##"{"cover":"https://example.com/cover.jpg","color":"#000"}"##),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
     let lista = json_body(&app.get("/playlists").await.2);
     let uno = lista
         .as_array()
@@ -354,6 +386,17 @@ async fn history_post_get_delete_import_clear_y_eventos() {
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(json_body(&body), json!({"ok": true}));
+
+    // Contrato serde del struct: playCount/lastPlayedAt en camelCase.
+    let contrato = serde_json::to_value(openwave_backend::contracts::HistoryItem {
+        entry: sample.clone(),
+        play_count: 3,
+        last_played_at: "2026-01-01T00:00:00".to_string(),
+    })
+    .unwrap();
+    assert_eq!(contrato["playCount"], 3);
+    assert_eq!(contrato["lastPlayedAt"], "2026-01-01T00:00:00");
+    assert_eq!(contrato["videoId"], "test123");
 
     let (status, _, body) = app.get("/history").await;
     assert_eq!(status, StatusCode::OK);

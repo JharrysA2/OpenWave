@@ -375,6 +375,8 @@ fn mtime_orden(meta: &std::fs::Metadata) -> (u64, u32) {
 fn directorios_binarios(config: &AppConfig) -> Vec<PathBuf> {
     let mut dirs = vec![
         config.base_dir.join("ffmpeg"),
+        config.base_dir.join("qjs"),
+        config.base_dir.join("yt-dlp"),
         config.base_dir.join("build").join("staging").join("ffmpeg"),
         config.base_dir.clone(),
         config.base_dir.join("backend"),
@@ -383,14 +385,62 @@ fn directorios_binarios(config: &AppConfig) -> Vec<PathBuf> {
     if let Some(parent) = config.base_dir.parent() {
         dirs.push(parent.to_path_buf());
         dirs.push(parent.join("ffmpeg"));
+        dirs.push(parent.join("qjs"));
         dirs.push(parent.join("yt-dlp"));
         dirs.push(parent.join("build").join("staging").join("ffmpeg"));
+        dirs.push(parent.join("build").join("staging").join("qjs"));
+        dirs.push(parent.join("build").join("staging").join("yt-dlp"));
+        if let Some(root) = parent.parent() {
+            dirs.push(root.join("build").join("staging-linux").join("ffmpeg"));
+            dirs.push(root.join("build").join("staging-linux").join("qjs"));
+            dirs.push(root.join("build").join("staging-linux").join("yt-dlp"));
+        }
     }
-    dirs.push(config.base_dir.join("yt-dlp"));
+    if let Ok(cwd) = std::env::current_dir() {
+        for staging in ["staging-linux", "staging"] {
+            let base = cwd.join("build").join(staging);
+            for sub in ["ffmpeg", "qjs", "yt-dlp"] {
+                dirs.push(base.join(sub));
+            }
+        }
+    }
     if let Some(home) = std::env::var_os("HOME") {
         dirs.push(PathBuf::from(home).join("Downloads"));
     }
     dirs
+}
+
+fn env_override(vars: &[&str]) -> Option<PathBuf> {
+    for var in vars {
+        let Ok(raw) = std::env::var(var) else {
+            continue;
+        };
+        let raw = raw.trim();
+        if raw.is_empty() {
+            continue;
+        }
+        let path = PathBuf::from(raw);
+        if path.is_file() {
+            return Some(path);
+        }
+        if path.is_dir() {
+            for nombre in [
+                "ffmpeg.exe",
+                "ffmpeg",
+                "yt-dlp.exe",
+                "yt-dlp_linux",
+                "yt-dlp",
+                "qjs.exe",
+                "qjs",
+            ] {
+                let candidato = path.join(nombre);
+                if candidato.is_file() {
+                    return Some(candidato);
+                }
+            }
+        }
+    }
+    None
 }
 
 fn buscar_por_nombres(dirs: &[PathBuf], nombres: &[&str]) -> Option<PathBuf> {
@@ -417,6 +467,9 @@ pub fn buscar_ffmpeg_dir(config: &AppConfig) -> Option<PathBuf> {
 
 /// Ruta del binario ffmpeg empaquetado, o `None` si no está.
 pub fn buscar_ffmpeg_bin(config: &AppConfig) -> Option<PathBuf> {
+    if let Some(path) = env_override(&["OPENWAVE_FFMPEG", "OPENWAVE_FFMPEG_BIN"]) {
+        return Some(path);
+    }
     for dir in directorios_binarios(config) {
         for nombre in ["ffmpeg.exe", "ffmpeg"] {
             let candidato = dir.join(nombre);
@@ -430,6 +483,9 @@ pub fn buscar_ffmpeg_bin(config: &AppConfig) -> Option<PathBuf> {
 
 /// Busca yt-dlp en el bundle, en desarrollo y por último en el PATH.
 pub fn buscar_ytdlp_bin(config: &AppConfig) -> Option<PathBuf> {
+    if let Some(path) = env_override(&["OPENWAVE_YTDLP", "OPENWAVE_YTDLP_BIN"]) {
+        return Some(path);
+    }
     let nombres = ["yt-dlp.exe", "yt-dlp_linux", "yt-dlp"];
     if let Some(encontrado) = buscar_por_nombres(&directorios_binarios(config), &nombres) {
         return Some(encontrado);
@@ -448,7 +504,15 @@ pub fn buscar_ytdlp_bin(config: &AppConfig) -> Option<PathBuf> {
 }
 
 fn buscar_qjs(config: &AppConfig) -> Option<PathBuf> {
-    buscar_por_nombres(&directorios_binarios(config), &["qjs.exe", "qjs"])
+    if let Some(path) = env_override(&["OPENWAVE_QJS", "OPENWAVE_QJS_BIN"]) {
+        return Some(path);
+    }
+    let nombres = if cfg!(windows) {
+        ["qjs.exe", "qjs-windows-x86_64.exe", "qjs"]
+    } else {
+        ["qjs", "qjs-linux-x86_64", "qjs.exe"]
+    };
+    buscar_por_nombres(&directorios_binarios(config), &nombres)
 }
 
 /// Implementación de producción de [`VideoMediaBackend`] con yt-dlp/ffmpeg.

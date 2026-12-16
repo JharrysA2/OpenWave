@@ -1035,6 +1035,37 @@ impl DatabaseService for SqliteDatabase {
         .await
     }
 
+    async fn update_playlist_fields(
+        &self,
+        id: i64,
+        name: Option<Option<&str>>,
+        color: Option<Option<&str>>,
+        cover: Option<Option<&str>>,
+    ) -> ApiResult<()> {
+        let name = name.map(|v| v.map(str::to_string));
+        let color = color.map(|v| v.map(str::to_string));
+        let cover = cover.map(|v| v.map(str::to_string));
+        self.with_write_tx(|tx| {
+            if let Some(name) = &name {
+                tx.execute("UPDATE playlists SET name=? WHERE id=?", params![name, id])?;
+            }
+            if let Some(cover) = &cover {
+                tx.execute(
+                    "UPDATE playlists SET cover=? WHERE id=?",
+                    params![cover, id],
+                )?;
+            }
+            if let Some(color) = &color {
+                tx.execute(
+                    "UPDATE playlists SET color=? WHERE id=?",
+                    params![color, id],
+                )?;
+            }
+            Ok(())
+        })
+        .await
+    }
+
     async fn delete_playlist(&self, id: i64) -> ApiResult<()> {
         self.with_write_tx(|tx| {
             tx.execute(

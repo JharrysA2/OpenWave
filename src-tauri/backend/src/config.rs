@@ -16,6 +16,10 @@ use std::time::Duration;
 pub const DEFAULT_API_HOST: &str = "127.0.0.1";
 pub const DEFAULT_API_PORT: u16 = 8765;
 pub const DEFAULT_APP_VERSION: &str = "dev";
+/// Marca de layout empaquetado (junto a `backend/`, `yt-dlp/`, `qjs/` y
+/// `ffmpeg/` en el directorio de recursos). Sustituye al antiguo hermano
+/// `runtime/` de CPython; se mantiene este último como compatibilidad.
+pub const INSTALL_MARKER: &str = ".openwave-installed";
 
 /// TTL de las URLs de streaming cacheadas (6 horas).
 pub const CACHE_TTL: Duration = Duration::from_secs(6 * 3600);
@@ -84,13 +88,11 @@ pub fn dir_writable(path: &Path) -> bool {
 
 /// ¿`base_dir` pertenece a una instalación (no al repo)?
 ///
-/// Se detecta por la ruta en `Program Files` (solo Windows) o por el hermano
-/// `runtime/` junto a `backend/`, que es la marca común de los empaquetados.
-///
-/// TODO(instalación): `runtime/` es una marca heredada del runtime Python.
-/// Cuando desaparezca, sustituirla por un marcador explícito del empaquetado
-/// (p. ej. un fichero `.openwave-installed` junto al binario) o confiar en
-/// `OPENWAVE_DATA_DIR`, que ya pasa el wrapper Tauri.
+/// Se detecta por la ruta en `Program Files` (solo Windows), por el marcador
+/// explícito `INSTALL_MARKER` junto a `backend/` (layout Rust) o, por
+/// compatibilidad con paquetes antiguos, por el hermano `runtime/` del
+/// runtime Python. Así el AppImage/instalaciones Linux escribibles no guardan
+/// datos junto al código y Windows en Program Files nunca los mete ahí.
 pub fn is_installed(base_dir: &Path, is_windows: bool) -> bool {
     if is_windows {
         let ruta = base_dir.to_string_lossy().to_lowercase();
@@ -106,7 +108,7 @@ pub fn is_installed(base_dir: &Path, is_windows: bool) -> bool {
     }
     base_dir
         .parent()
-        .map(|raiz| raiz.join("runtime").exists())
+        .map(|raiz| raiz.join(INSTALL_MARKER).exists() || raiz.join("runtime").exists())
         .unwrap_or(false)
 }
 

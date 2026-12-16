@@ -68,3 +68,29 @@ jobs:
         run: |
           cd backend
           python -m pytest -v --timeout=30
+
+  backend-rust:
+    name: Backend Rust (fmt + tests)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Cache de Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Check formatting
+        working-directory: src-tauri
+        run: cargo fmt --all --check
+
+      - name: Run backend tests
+        working-directory: src-tauri
+        run: cargo test -p openwave-backend --no-fail-fast

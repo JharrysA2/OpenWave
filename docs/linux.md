@@ -3,11 +3,13 @@
 Plan de trabajo para publicar OpenWave también para Linux (`.deb` y `.AppImage`)
 desde este mismo repo, sin romper el MSI de Windows ni bifurcar el código.
 
-Estado: **fases 1 y 2 ejecutadas**. El `.deb` se compila en Linux y arranca con
-su propio intérprete (`runtime/bin/python3`), con backend, descarga y ffmpeg
-propios; el `.AppImage` también se genera en local (§12) y los tres artefactos
-Linux + el MSI conviven en la misma release. Pendiente: paridad visual medida,
-CI de Linux y recorte de tamaño (ver §12).
+Estado: **paquetes con backend Rust (Ola C)**. El `.deb`, `.AppImage` y
+`.pkg.tar.zst` incluyen `backend/openwave-backend`, `yt-dlp` standalone
+2026.11.23, QuickJS-ng 0.18.0, `ffmpeg` estático y sus licencias, sin CPython
+embebido (ver §14); el `.AppImage` se genera en local con el workaround de
+`strip` de §12 y los tres artefactos Linux + el MSI conviven en la misma
+release. Pendiente: paridad visual medida, gate de Linux en CI y recorte de
+tamaño (ver §12 y §14).
 
 ---
 
@@ -20,7 +22,7 @@ versión, mismo `CHANGELOG`.
 Criterio de éxito, en este orden:
 
 1. La app arranca en Linux desde el paquete instalado (no desde el repo).
-2. El backend arranca con el intérprete empaquetado, no con el `python3` del sistema.
+2. El backend arranca con el binario Rust empaquetado (`openwave-backend`), no con el `python3` del sistema.
 3. Descarga, reproducción, letras, vídeo de fondo, cola y ajustes funcionan igual.
 4. Los gates corren en CI y fallan ahí, no en la máquina del usuario.
 5. Windows sigue publicando su MSI sin cambios en su flujo.
@@ -89,6 +91,10 @@ existe: hermano `runtime/` junto a `backend/`. Hay que aceptarla también fuera 
 Windows y cubrirlo con test (`backend/test_config_paths.py` ya prueba esta rama).
 
 ---
+
+> Nota: el plan original (§3–§12) describía el empaquetado con CPython. El
+> backend empaquetado actual es Rust y el staging vigente está en §14; §12 se
+> conserva como histórico del funcionamiento del backend Python legado.
 
 ## 4. Arquitectura propuesta: tres capas
 
@@ -346,7 +352,7 @@ empaquetado; si no, hay trabajo de render.
 
 ---
 
-## 12. Estado de ejecución
+## 12. Estado de ejecución (etapa Python, histórica)
 
 Hecho y verificado en Linux (x86_64, sin tocar el flujo de Windows):
 
@@ -640,3 +646,52 @@ y el backend de sesión (`GDK_BACKEND` → `XDG_SESSION_TYPE` → `WAYLAND_DISPL
 **Verificación**: capturas con `grim` a ~55 fps sobre la ventana y análisis de
 frames (negros = brillo medio < 2; «Inicio encima de Letras» = frames mixtos
 con la barra lateral/contenido de Inicio dentro del overlay de Letras).
+
+
+---
+
+## 14. Staging Rust sin CPython (Ola C)
+
+Los scripts de staging (`scripts/prepare-runtime.sh` y `prepare-runtime.ps1`)
+ya no descargan Python ni `requirements-runtime.txt`: compilan el crate
+`openwave-backend` en release y lo colocan en el layout empaquetado, idéntico
+en Linux y Windows:
+
+```text
+<recurso>/
+  backend/openwave-backend(.exe)    binario Rust release
+  yt-dlp/yt-dlp_linux | yt-dlp.exe  yt-dlp standalone 2026.11.23
+  qjs/qjs | qjs.exe                 QuickJS-ng 0.18.0 (retos JS de yt-dlp)
+  ffmpeg/ffmpeg | ffmpeg.exe        ffmpeg estático
+  licenses/                         licencias de yt-dlp, QuickJS-ng y ffmpeg
+  .openwave-installed               marca del layout (sustituye a runtime/)
+```
+
+- **Pines**: `yt-dlp_linux` `249ddb058234276bc449b9cd9492aad9f133bda5923c61a9e39983ae114ef17d`,
+  `yt-dlp.exe` `622ed48023cac1daa52a3bf3a6ac38f03514de214b5f0fa069389fd0f6d17e5c`,
+  `qjs-linux-x86_64` `85ded23b9fabe8c1644fc40a8d2bbdd71157affcbd807359c618cc717ee24d7d`
+  y `qjs-windows-x86_64.exe` `ff03398d74ea6e6bd3a8e58058f7003225abcac229d7d57775b7aaae812a49c7`
+  (verificados contra los assets de GitHub y `docs/research/rust-backend/f0-ytdlp.md`).
+  `ffmpeg` se mantiene pineado: en Linux se actualizó el autobuild de BtbN a
+  `autobuild-2026-12-16-12-43` (`ffmpeg-n8.1.4-41-gffe6cbcbb3-linux64-gpl-8.1.tar.xz`,
+  SHA-256 `cf32b67a10069a2dd5f69a99248d871beb282b13c9d51c18244b0c06b88cb584`)
+  porque BtbN retira los autobuilds antiguos; en Windows se conserva gyan.dev
+  9.0.2. Las licencias (`yt-dlp` Unlicense + `THIRD_PARTY_LICENSES.txt`,
+  QuickJS-ng MIT y FFmpeg GPLv3) se descargan con hash y se copian a
+  `licenses/`.
+- **Linux**: se usa el binario onefile `yt-dlp_linux` (glibc 2.17+, encaja con
+  Ubuntu 22.04/Arch); se autodescomprime en `/tmp` al ejecutarse. Si un
+  entorno monta `/tmp` con `noexec`, habría que cambiar al asset onedir
+  `yt-dlp_linux.zip` y ajustar el nombre/manifiesto. `x86_64` únicamente.
+- **Detección de instalación**: `config.rs` y `lib.rs` reconocen la marca
+  `.openwave-installed` (y mantienen `runtime/` como compatibilidad con
+  paquetes antiguos); Windows `Program Files` y Linux no escribible siguen
+  yendo a datos de usuario (`%PROGRAMDATA%`/XDG) sin cambios.
+- **Tauri**: `tauri.linux.conf.json`, `tauri.windows.conf.json` y
+  `packaging/arch/PKGBUILD` copian `backend/`, `yt-dlp/`, `qjs/`, `ffmpeg/`,
+  `licenses/` y `.openwave-installed`; `verify-msi.ps1` exige esos ficheros
+  (82 comprobaciones).
+- **Desarrollo** (`src-tauri/src/lib.rs`): arranca `openwave-backend` (en
+  debug desde `src-tauri/target/debug` o `release`, en paquetes desde
+  `resource_dir/backend`). `OPENWAVE_BACKEND=python` fuerza el backend Python
+  legado solo en builds de desarrollo; en release se ignora.

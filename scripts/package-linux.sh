@@ -43,7 +43,7 @@ PKG="$ROOT/packaging/arch/openwave-${VERSION}-1-x86_64.pkg.tar.zst"
 
 cd "$ROOT"
 
-log "==> Staging (backend, runtime y ffmpeg pineados)"
+log "==> Staging (backend Rust, yt-dlp, QuickJS y ffmpeg pineados)"
 ./scripts/prepare-runtime.sh
 
 log "==> .deb"

@@ -113,8 +113,9 @@ $textsty  = @(Invoke-MsiQuery $db 'SELECT * FROM TextStyle')
 $actext   = @(Invoke-MsiQuery $db 'SELECT * FROM ActionText')
 
 # Rutas instaladas: File -> Component -> Directory (para poder exigir que el
-# backend, el Python embebido y ffmpeg vayan DENTRO del MSI y no solo en el
-# repo; fue el fallo que dejo el primer MSI sin servidor que arrancar).
+# backend Rust, yt-dlp, QuickJS-ng, ffmpeg, licencias y la marca de layout
+# vayan DENTRO del MSI y no solo en el repo; fue el fallo que dejo el primer
+# MSI sin servidor que arrancar).
 $dirParent = @{}
 $dirName   = @{}
 foreach ($d in $dirs) {
@@ -144,42 +145,48 @@ foreach ($f in $files) {
     $dir = $compDir[$f[1]]
     if ($dir) { $fileSizes[(InstallPath $dir) + '\' + $name] = [int]$f[3] }
 }
-$payBackend     = @($fileSizes.Keys | Where-Object { $_ -like '*\backend\main.py' -and $_ -notlike '*site-packages*' })
-$payPython      = @($fileSizes.Keys | Where-Object { $_ -like '*\runtime\python.exe' })
+$payBackend     = @($fileSizes.Keys | Where-Object { $_ -like '*\backend\openwave-backend.exe' })
+$payYtdlp       = @($fileSizes.Keys | Where-Object { $_ -like '*\yt-dlp\yt-dlp.exe' })
+$payQjs         = @($fileSizes.Keys | Where-Object { $_ -like '*\qjs\qjs.exe' })
+$payMarker      = @($fileSizes.Keys | Where-Object { $_ -like '*\.openwave-installed' })
+$payYtdlpLic    = @($fileSizes.Keys | Where-Object { $_ -like '*\licenses\yt-dlp-THIRD_PARTY_LICENSES.txt' })
+$payQjsLic      = @($fileSizes.Keys | Where-Object { $_ -like '*\licenses\quickjs-ng-LICENSE' })
+$payFfmpegLic   = @($fileSizes.Keys | Where-Object { $_ -like '*\licenses\ffmpeg-COPYING.GPLv3' })
 $payFfmpeg      = @($fileSizes.Keys | Where-Object { $_ -like '*\ffmpeg\ffmpeg.exe' })
 # El backend del MSI debe ser el del staging: si solo cambio el codigo y el
 # staging no se refresco, este check se cae antes de repartir un MSI viejo.
-$payBackendFresh = $true
-$stagingMain = Join-Path (Split-Path -Parent $PSScriptRoot) 'build\staging\backend\main.py'
-if (Test-Path -LiteralPath $stagingMain) {
+$payBackendFresh = $false
+$stagingBackend = Join-Path (Split-Path -Parent $PSScriptRoot) 'build\staging\backend\openwave-backend.exe'
+if (Test-Path -LiteralPath $stagingBackend) {
     if ($payBackend.Count -eq 1) {
-        $payBackendFresh = ($fileSizes[$payBackend[0]] -eq (Get-Item -LiteralPath $stagingMain).Length)
-    } else {
-        $payBackendFresh = $false
+        $payBackendFresh = ($fileSizes[$payBackend[0]] -eq (Get-Item -LiteralPath $stagingBackend).Length)
     }
 }
 
 # Staging fresco respecto al repo: payBackendFresh solo valida MSI == staging.
 # Si el staging quedo obsoleto (p. ej. empaquetar con -SkipRuntime tras cambiar
-# backend\*.py), el MSI es fiel a un backend VIEJO y el check de arriba pasa.
+# el backend Rust), el MSI es fiel a un backend VIEJO y el check de arriba pasa.
 # Aqui se cierra la cadena: el hash de codigo del marcador .ready debe coincidir
 # con el del backend del repo (mismo algoritmo que prepare-runtime.ps1).
-function Get-RepoBackendCodeHash([string]$backendRoot) {
-    $files = @(Get-ChildItem -Path $backendRoot -Recurse -File -Filter '*.py' | Where-Object {
-        $_.FullName -notmatch '\\(venv|\.venv|__pycache__|\.pytest_cache|\.ruff_cache)\\' -and
-        $_.Name -notlike 'test_*' -and
-        $_.Name -ne 'conftest.py'
-    } | Sort-Object FullName)
-    $parts = foreach ($f in $files) {
-        $rel = $f.FullName.Substring($backendRoot.Length).TrimStart('\')
-        '{0} {1}' -f $rel.ToLowerInvariant(), (Get-FileHash -Algorithm SHA256 -LiteralPath $f.FullName).Hash.ToLower()
+function Get-RepoBackendCodeHash([string]$repoRoot) {
+    $files = New-Object System.Collections.Generic.List[object]
+    $srcDir = Join-Path $repoRoot 'src-tauri\backend\src'
+    Get-ChildItem -Path $srcDir -Recurse -File | ForEach-Object { $files.Add($_) }
+    foreach ($rel in @('src-tauri\backend\Cargo.toml', 'src-tauri\Cargo.toml', 'src-tauri\Cargo.lock')) {
+        $p = Join-Path $repoRoot $rel
+        if (Test-Path -LiteralPath $p) { $files.Add((Get-Item -LiteralPath $p)) }
+    }
+    $parts = foreach ($f in ($files | Sort-Object { ($_.FullName.Substring($repoRoot.Length).TrimStart('\')).ToLowerInvariant() })) {
+        $rel = $f.FullName.Substring($repoRoot.Length).TrimStart('\').Replace('\', '/').ToLowerInvariant()
+        '{0} {1}' -f $rel, (Get-FileHash -Algorithm SHA256 -LiteralPath $f.FullName).Hash.ToLower()
     }
     $sha = [System.Security.Cryptography.SHA256]::Create()
     $bytes = [System.Text.Encoding]::UTF8.GetBytes(($parts -join "`n"))
     ([BitConverter]::ToString($sha.ComputeHash($bytes)) -replace '-', '').ToLower()
 }
-$stagingMarkerPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'build\staging\.ready'
-$repoBackendHash = Get-RepoBackendCodeHash (Join-Path (Split-Path -Parent $PSScriptRoot) 'backend')
+$repoRootBuild = Split-Path -Parent $PSScriptRoot
+$stagingMarkerPath = Join-Path $repoRootBuild 'build\staging\.ready'
+$repoBackendHash = Get-RepoBackendCodeHash $repoRootBuild
 $stagingBackendFresh = $false
 if (Test-Path -LiteralPath $stagingMarkerPath) {
     try {
@@ -425,16 +432,20 @@ $checks = [ordered]@{
         ((@($rfile | ForEach-Object { $_[0] })).IndexOf('A_RemoveLegacyStartLnk') -lt (@($rfile | ForEach-Object { $_[0] })).IndexOf('Z_RemoveLegacyStartFolder'))
     'CMP_UninstallShortcut (Desinstalar) movido a MainProgram' =
         [bool]($featComps | Where-Object { $_[0] -eq 'MainProgram' -and $_[1] -eq 'CMP_UninstallShortcut' })
-    'Payload con mas de 5000 ficheros' = ($files.Count -gt 5000)
+    'Payload con mas de 200 ficheros' = ($files.Count -gt 200)
     'Binario OpenWave.exe en la tabla File' =
         [bool]($files | Where-Object { ([string]$_[2]) -like '*OpenWave.exe*' })
     'Carpeta de instalacion OpenWave (Directory INSTALLDIR)' =
         [bool]($dirs | Where-Object { $_[0] -eq 'INSTALLDIR' -and ([string]$_[2]) -like '*OpenWave*' })
-    'Payload: backend empaquetado (backend\main.py)' = ($payBackend.Count -eq 1)
-    'Payload: main.py del MSI identico al staging (sin backend viejo)' = $payBackendFresh
-    'Staging: hash de codigo del backend == repo (staging no obsoleto)' = $stagingBackendFresh
-    'Payload: Python embebido (runtime\python.exe)' = ($payPython.Count -eq 1)
+    'Payload: backend Rust empaquetado (backend\openwave-backend.exe)' = ($payBackend.Count -eq 1)
+    'Payload: binario Rust del MSI identico al staging (sin backend viejo)' = $payBackendFresh
+    'Staging: hash del backend Rust == repo (staging no obsoleto)' = $stagingBackendFresh
+    'Payload: yt-dlp standalone (yt-dlp\yt-dlp.exe)' = ($payYtdlp.Count -eq 1)
+    'Payload: QuickJS-ng (qjs\qjs.exe)' = ($payQjs.Count -eq 1)
     'Payload: ffmpeg (ffmpeg\ffmpeg.exe)' = ($payFfmpeg.Count -eq 1)
+    'Payload: marca de layout Rust (.openwave-installed)' = ($payMarker.Count -eq 1)
+    'Payload: licencias yt-dlp/QuickJS/ffmpeg' =
+        ($payYtdlpLic.Count -eq 1) -and ($payQjsLic.Count -eq 1) -and ($payFfmpegLic.Count -eq 1)
     'Mantenimiento: bienvenida y seleccion (MaintenanceWelcome/TypeDlg)' =
         ('MaintenanceWelcomeDlg' -in $dialogNames) -and ('MaintenanceTypeDlg' -in $dialogNames)
     'Mantenimiento: tres botones Cambiar / Reparar / Quitar' =

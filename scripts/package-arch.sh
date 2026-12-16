@@ -30,7 +30,7 @@ die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 command -v makepkg >/dev/null 2>&1 || die "falta makepkg (va en el paquete «pacman»)"
 
 if [ "$BUILD" = "1" ]; then
-  log "==> Staging (backend, runtime de Python y ffmpeg pineados)"
+  log "==> Staging (backend Rust, yt-dlp, QuickJS y ffmpeg pineados)"
   "$ROOT/scripts/prepare-runtime.sh"
   log "==> Binario release (frontend + Rust, sin empaquetar)"
   (cd "$ROOT" && npx tauri build --no-bundle)
@@ -38,8 +38,12 @@ fi
 
 [ -x "$ROOT/src-tauri/target/release/OpenWave" ] ||
   die "falta src-tauri/target/release/OpenWave (vuelve a lanzarlo sin --no-build)"
-[ -d "$ROOT/build/staging-linux/backend" ] ||
-  die "falta build/staging-linux (vuelve a lanzarlo sin --no-build)"
+[ -x "$ROOT/build/staging-linux/backend/openwave-backend" ] ||
+  die "falta build/staging-linux/backend/openwave-backend (vuelve a lanzarlo sin --no-build)"
+[ -x "$ROOT/build/staging-linux/yt-dlp/yt-dlp_linux" ] &&
+  [ -x "$ROOT/build/staging-linux/qjs/qjs" ] &&
+  [ -x "$ROOT/build/staging-linux/ffmpeg/ffmpeg" ] ||
+  die "faltan herramientas en build/staging-linux (vuelve a lanzarlo sin --no-build)"
 
 log "==> makepkg"
 cd "$PKG"

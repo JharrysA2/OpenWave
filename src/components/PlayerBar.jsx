@@ -565,7 +565,6 @@ export const PlayerBar = memo(function PlayerBar({
               <button
                 key={i}
                 onClick={btn.onClick}
-                aria-label={btn.title}
                 title={btn.title}
                 style={{
                   width: "36px",
@@ -673,7 +672,6 @@ export const PlayerBar = memo(function PlayerBar({
               <button
                 key={i}
                 onClick={btn.onClick}
-                aria-label={btn.title}
                 title={btn.title}
                 style={{
                   width: "36px",
@@ -905,7 +903,7 @@ export const PlayerBar = memo(function PlayerBar({
           {/* Lyrics */}
           <button
             onClick={() => song && onLyrics()}
-            aria-label="Letras"
+            title="Letras"
             style={{
               width: "36px",
               height: "36px",

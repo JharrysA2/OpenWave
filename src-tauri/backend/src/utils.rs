@@ -376,6 +376,11 @@ pub fn fmt_song(raw: &Value, config: &AppConfig) -> Song {
         .get("duration_seconds")
         .filter(|v| !v.is_null())
         .and_then(Value::as_u64)
+        .or_else(|| {
+            raw.get("durationSeconds")
+                .filter(|v| !v.is_null())
+                .and_then(Value::as_u64)
+        })
         .or_else(|| raw.get("duration").map(parse_duration))
         .unwrap_or(0);
 
@@ -411,4 +416,55 @@ pub fn fmt_song(raw: &Value, config: &AppConfig) -> Song {
         downloaded,
         cover_local,
     }
+}
+
+/// Semántica `if cached:` de Python para valores JSON.
+pub fn json_truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().map(|v| v != 0.0).unwrap_or(true),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(m) => !m.is_empty(),
+    }
+}
+
+/// Dedupe de peticiones concurrentes con la misma clave (estilo single-flight).
+///
+/// Ejecuta `f` bajo un candado por clave; el llamador debe volver a consultar
+/// la caché dentro de `f` para que los que esperaban reutilicen el resultado.
+/// El mapa se limpia cuando no quedan esperadores para no acumular claves.
+pub async fn singleflight<T, F, Fut>(key: &str, f: F) -> T
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = T>,
+{
+    static LOCKS: OnceLock<
+        tokio::sync::Mutex<
+            std::collections::HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>,
+        >,
+    > = OnceLock::new();
+    let map = LOCKS.get_or_init(|| tokio::sync::Mutex::new(std::collections::HashMap::new()));
+    let gate = {
+        let mut guard = map.lock().await;
+        guard
+            .entry(key.to_string())
+            .or_insert_with(|| std::sync::Arc::new(tokio::sync::Mutex::new(())))
+            .clone()
+    };
+    let lock = gate.lock().await;
+    let result = f().await;
+    drop(lock);
+    let mut guard = map.lock().await;
+    let remove = match guard.get(key) {
+        Some(existing) => {
+            std::sync::Arc::ptr_eq(existing, &gate) && std::sync::Arc::strong_count(&gate) == 2
+        }
+        None => false,
+    };
+    if remove {
+        guard.remove(key);
+    }
+    result
 }

@@ -60,3 +60,7 @@ custom-protocol = ["tauri/custom-protocol"]
 # wry parcheado: aplica los ajustes de WebKitGTK antes de crear la WebView.
 [patch.crates-io]
 wry = { path = "vendor/wry" }
+
+[workspace]
+members = ["backend"]
+resolver = "2"

@@ -503,18 +503,6 @@ pub fn buscar_ytdlp_bin(config: &AppConfig) -> Option<PathBuf> {
     None
 }
 
-fn buscar_qjs(config: &AppConfig) -> Option<PathBuf> {
-    if let Some(path) = env_override(&["OPENWAVE_QJS", "OPENWAVE_QJS_BIN"]) {
-        return Some(path);
-    }
-    let nombres = if cfg!(windows) {
-        ["qjs.exe", "qjs-windows-x86_64.exe", "qjs"]
-    } else {
-        ["qjs", "qjs-linux-x86_64", "qjs.exe"]
-    };
-    buscar_por_nombres(&directorios_binarios(config), &nombres)
-}
-
 /// Implementación de producción de [`VideoMediaBackend`] con yt-dlp/ffmpeg.
 pub struct ProcessMediaBackend {
     config: Arc<AppConfig>,
@@ -569,14 +557,9 @@ impl ProcessMediaBackend {
             cmd.arg("--progress-template")
                 .arg("download:OWPROGRESS %(progress._percent_str)s %(progress.status)s");
         }
-        for runtime in ["deno", "node", "bun"] {
+        for runtime in crate::ytdlp::preferred_js_runtimes(&self.config) {
             cmd.arg("--js-runtimes").arg(runtime);
         }
-        let quickjs = match buscar_qjs(&self.config) {
-            Some(ruta) => format!("quickjs:{}", ruta.display()),
-            None => "quickjs".to_string(),
-        };
-        cmd.arg("--js-runtimes").arg(quickjs);
         if let Some(ffmpeg) = self.ffmpeg_path() {
             if let Some(dir) = ffmpeg.parent().filter(|d| !d.as_os_str().is_empty()) {
                 cmd.arg("--ffmpeg-location").arg(dir);

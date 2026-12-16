@@ -68,9 +68,12 @@ fi
     let pos_cache = args.iter().position(|a| *a == "--cache-dir").unwrap();
     assert_eq!(args[pos_cache + 1], cache_dir);
     let pos_js = args.iter().position(|a| *a == "--js-runtimes").unwrap();
-    assert_eq!(args[pos_js + 1], format!("quickjs:{}", qjs.display()));
-    let pos_imp = args.iter().position(|a| *a == "--impersonate").unwrap();
-    assert_eq!(args[pos_imp + 1], "chrome");
+    let runtime = args[pos_js + 1];
+    assert!(
+        runtime == "node" || runtime == format!("quickjs:{}", qjs.display()),
+        "runtime JS inesperado: {runtime}"
+    );
+    assert!(!args.contains(&"--impersonate"));
     let pos_fmt = args.iter().position(|a| *a == "-f").unwrap();
     assert_eq!(args[pos_fmt + 1], "251/140/18/bestaudio");
     assert!(args.contains(&"https://www.youtube.com/watch?v=vid123"));
@@ -108,7 +111,15 @@ async fn cookies_se_copian_0600_y_original_no_se_reescribe() {
     let args_file = config.data_dir.join("cookie_arg.txt");
     let mode_file = config.data_dir.join("cookie_mode.txt");
     let script = format!(
-        r#"prev=""
+        r#"has_cookies=0
+for a in "$@"; do
+  if [ "$a" = "--cookies" ]; then has_cookies=1; fi
+done
+if [ "$has_cookies" = "0" ]; then
+  printf 'ERROR: fallo anonimo\n' >&2
+  exit 1
+fi
+prev=""
 for a in "$@"; do
   if [ "$prev" = "--cookies" ]; then
     printf '%s' "$a" > {args}
@@ -151,7 +162,15 @@ async fn cookies_desde_config_si_servicio_no_esta() {
     std::fs::write(&cookies, "# Netscape HTTP Cookie File\n").unwrap();
     let args_file = config.data_dir.join("args2.txt");
     let script = format!(
-        r#"printf '%s\n' "$@" > {args}
+        r#"has_cookies=0
+for a in "$@"; do
+  if [ "$a" = "--cookies" ]; then has_cookies=1; fi
+done
+if [ "$has_cookies" = "0" ]; then
+  printf 'ERROR: fallo anonimo\n' >&2
+  exit 1
+fi
+printf '%s\n' "$@" > {args}
 printf '{{"url":"https://upstream.test/configcookies","http_headers":{{}}}}\n'
 "#,
         args = sh_quote(&args_file.to_string_lossy())

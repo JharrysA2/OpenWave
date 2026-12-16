@@ -278,6 +278,28 @@ pub fn resolve_qjs(config: &AppConfig) -> Option<PathBuf> {
     )
 }
 
+fn node_runtime_usable() -> bool {
+    let Some(node) = find_in_path(if cfg!(windows) { "node.exe" } else { "node" })
+        .or_else(|| find_in_path("node"))
+    else {
+        return false;
+    };
+    let Ok(salida) = std::process::Command::new(node).arg("--version").output() else {
+        return false;
+    };
+    if !salida.status.success() {
+        return false;
+    }
+    let version = String::from_utf8_lossy(&salida.stdout);
+    version
+        .trim()
+        .trim_start_matches('v')
+        .split('.')
+        .next()
+        .and_then(|mayor| mayor.parse::<u32>().ok())
+        .is_some_and(|mayor| mayor >= 22)
+}
+
 fn resolve_js_runtimes(_config: &AppConfig, qjs: Option<&Path>) -> Vec<String> {
     if let Ok(raw) = std::env::var("OPENWAVE_JS_RUNTIMES") {
         let valores: Vec<String> = raw
@@ -290,12 +312,9 @@ fn resolve_js_runtimes(_config: &AppConfig, qjs: Option<&Path>) -> Vec<String> {
             return valores;
         }
     }
-    if let Some(qjs) = qjs {
-        return vec![format!("quickjs:{}", qjs.display())];
-    }
-    if find_in_path(if cfg!(windows) { "node.exe" } else { "node" }).is_some()
-        || find_in_path("node").is_some()
-    {
+    // Node 22+ es bastante más rápido que QuickJS-ng resolviendo el reto
+    // n-sig; se usa si está disponible y se cae a QuickJS empaquetado si no.
+    if node_runtime_usable() {
         return vec!["node".to_string()];
     }
     if find_in_path(if cfg!(windows) { "deno.exe" } else { "deno" }).is_some()
@@ -303,10 +322,22 @@ fn resolve_js_runtimes(_config: &AppConfig, qjs: Option<&Path>) -> Vec<String> {
     {
         return vec!["deno".to_string()];
     }
+    if let Some(qjs) = qjs {
+        return vec![format!("quickjs:{}", qjs.display())];
+    }
     Vec::new()
 }
 
+/// Runtimes JS efectivos para este equipo (para módulos que construyen sus
+/// propios comandos de yt-dlp, como la preparación de vídeo de fondo).
+pub fn preferred_js_runtimes(config: &AppConfig) -> Vec<String> {
+    let qjs = resolve_qjs(config);
+    resolve_js_runtimes(config, qjs.as_deref())
+}
+
 fn resolve_impersonate() -> Option<String> {
+    // La extracción anónima funciona sin impersonación y es bastante más
+    // rápida; queda como opt-in explícito por entorno si YouTube la exige.
     match std::env::var("OPENWAVE_YTDLP_IMPERSONATE") {
         Ok(raw) => {
             let raw = raw.trim();
@@ -316,7 +347,7 @@ fn resolve_impersonate() -> Option<String> {
                 Some(raw.to_string())
             }
         }
-        Err(_) => Some("chrome".to_string()),
+        Err(_) => None,
     }
 }
 
@@ -1437,11 +1468,10 @@ impl YtdlpClient {
         let config = self.deps.config.as_ref();
         let paths = resolve_media_paths(config)?;
         let cookie_source = resolve_cookie_file(&self.deps).await;
-        let mut fuentes: Vec<Option<PathBuf>> = Vec::new();
+        let mut fuentes: Vec<Option<PathBuf>> = vec![None];
         if let Some(cookie) = cookie_source {
             fuentes.push(Some(cookie));
         }
-        fuentes.push(None);
 
         let mut errores: Vec<String> = Vec::new();
         for cookie in fuentes {

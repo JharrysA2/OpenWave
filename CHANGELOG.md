@@ -77,6 +77,10 @@ proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/spec/v2.0.
 
 ## Interno
 
+### Documentación
+
+- README actualizado con el estado real del proyecto: instalación y paquetes para Windows y Linux, requisitos actuales (Node/Vite, Python y runtimes empaquetados), desarrollo, scripts de empaquetado, estructura, API del backend, CI y cifras vigentes de tests.
+
 ### Limpieza
 - Comentarios revisados en el código, tests y configuración tocados por la rama: sin notas internas ni emojis, solo explicaciones breves de lógica no obvia. Sin cambios funcionales.
 

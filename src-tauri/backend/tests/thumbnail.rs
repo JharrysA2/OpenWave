@@ -270,6 +270,99 @@ async fn thumbnail_proxy_sigue_redirect_permitido() {
 }
 
 #[tokio::test]
+async fn thumbnail_proxy_corta_bucle_de_redirecciones() {
+    let server = MockServer::start().await;
+    let port = server.address().port();
+    Mock::given(method("GET"))
+        .and(path("/music/covers/loop.jpg"))
+        .respond_with(
+            ResponseTemplate::new(302)
+                .insert_header(
+                    "location",
+                    format!("http://127.0.0.1:{port}/music/covers/loop.jpg"),
+                )
+                .set_body_bytes(Vec::new()),
+        )
+        .mount(&server)
+        .await;
+    let (_dir, app) = app_with_upstream(port).await;
+    let uri = proxy_uri(&format!("http://127.0.0.1:{port}/music/covers/loop.jpg"));
+    let (status, headers, body) = common::send(&app, Method::GET, &uri, &[], None).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    let data = json_body(&body);
+    assert_eq!(data["code"], "E-SRV-01");
+    assert!(data["detail"].as_str().unwrap().contains("redirecciones"));
+    assert_eq!(
+        headers
+            .get(header::CACHE_CONTROL)
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "no-store"
+    );
+    let peticiones = server.received_requests().await.unwrap().len();
+    assert_eq!(peticiones, 9, "1 petición + 8 redirecciones como máximo");
+}
+
+#[tokio::test]
+async fn thumbnail_proxy_rechaza_redirect_a_otro_puerto_loopback() {
+    let server = MockServer::start().await;
+    let port = server.address().port();
+    Mock::given(method("GET"))
+        .and(path("/music/covers/redir-puerto.jpg"))
+        .respond_with(
+            ResponseTemplate::new(302)
+                .insert_header("location", "http://127.0.0.1:9999/music/covers/x.jpg")
+                .set_body_bytes(Vec::new()),
+        )
+        .mount(&server)
+        .await;
+    let (_dir, app) = app_with_upstream(port).await;
+    let uri = proxy_uri(&format!(
+        "http://127.0.0.1:{port}/music/covers/redir-puerto.jpg"
+    ));
+    let (status, _, body) = common::send(&app, Method::GET, &uri, &[], None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(json_body(&body)["code"], "E-REQ-02");
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn thumbnail_proxy_rechaza_200_que_no_es_imagen_y_no_cachea() {
+    let server = MockServer::start().await;
+    let port = server.address().port();
+    Mock::given(method("GET"))
+        .and(path("/music/covers/html.jpg"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("content-type", "text/html; charset=utf-8")
+                .set_body_string("<html>no soy una imagen</html>"),
+        )
+        .mount(&server)
+        .await;
+    let (_dir, app) = app_with_upstream(port).await;
+    let uri = proxy_uri(&format!("http://127.0.0.1:{port}/music/covers/html.jpg"));
+    for _ in 0..2 {
+        let (status, headers, body) = common::send(&app, Method::GET, &uri, &[], None).await;
+        assert_eq!(status, StatusCode::BAD_GATEWAY);
+        assert_eq!(json_body(&body)["code"], "E-SRV-01");
+        assert_eq!(
+            headers
+                .get(header::CACHE_CONTROL)
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "no-store"
+        );
+    }
+    assert_eq!(
+        server.received_requests().await.unwrap().len(),
+        2,
+        "los errores no se cachean"
+    );
+}
+
+#[tokio::test]
 async fn thumbnail_cache_ttl_expira() {
     let cache = ThumbnailCache::new(Duration::from_millis(15), 2);
     cache.insert("a", "image/jpeg", bytes::Bytes::from_static(b"1"));

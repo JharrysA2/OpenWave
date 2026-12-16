@@ -35,6 +35,59 @@ done
 log() { printf '%s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
+ensure_linuxdeploy_extract() {
+  if [ -x "$EXTRACT/squashfs-root/AppRun" ]; then
+    return 0
+  fi
+  [ -x "$LD_CACHE/linuxdeploy-x86_64.AppImage" ] ||
+    die "falta linuxdeploy en $LD_CACHE (¿nunca corrió «tauri build --bundles appimage»?)"
+  log "Extrayendo linuxdeploy en $EXTRACT"
+  mkdir -p "$EXTRACT"
+  (cd "$EXTRACT" && "$LD_CACHE/linuxdeploy-x86_64.AppImage" --appimage-extract >/dev/null)
+  # El strip embebido no entiende `.relr.dyn`; se cambia por el del sistema.
+  if [ ! -e "$EXTRACT/squashfs-root/usr/bin/strip.orig" ]; then
+    mv "$EXTRACT/squashfs-root/usr/bin/strip" "$EXTRACT/squashfs-root/usr/bin/strip.orig"
+  fi
+  ln -sf "$(command -v strip)" "$EXTRACT/squashfs-root/usr/bin/strip"
+}
+
+# linuxdeploy recorre todos los ELF del AppDir y aplica patchelf (RUNPATH
+# `$ORIGIN`) y strip: eso rompe el binario estático QuickJS-ng (segfault) y
+# altera yt-dlp/backend. Se restauran los recursos intactos del staging y se
+# regenera el AppImage con appimagetool.
+restaurar_recursos_appimage() {
+  local appdir="$1" appimage="$2"
+  local destino="$appdir/usr/lib/OpenWave"
+  [ -d "$destino" ] || return 0
+  local difiere=0
+  for rel in backend/openwave-backend yt-dlp/yt-dlp_linux qjs/qjs ffmpeg/ffmpeg \
+             .openwave-installed; do
+    if ! cmp -s "$ROOT/build/staging-linux/$rel" "$destino/$rel"; then
+      difiere=1
+      break
+    fi
+  done
+  if [ "$difiere" -eq 0 ] && ! cmp -s "$ROOT/LICENSE" "$destino/LICENSE"; then
+    difiere=1
+  fi
+  [ "$difiere" -eq 1 ] || return 0
+
+  log "Restaurando recursos de OpenWave en el AppDir (linuxdeploy/patchelf los altera)"
+  rm -rf "$destino"
+  mkdir -p "$destino"
+  for parte in backend yt-dlp qjs ffmpeg licenses; do
+    cp -a "$ROOT/build/staging-linux/$parte" "$destino/$parte"
+  done
+  cp -a "$ROOT/build/staging-linux/.openwave-installed" \
+    "$destino/.openwave-installed"
+  cp -a "$ROOT/LICENSE" "$destino/LICENSE"
+
+  ensure_linuxdeploy_extract
+  local appimagetool="$EXTRACT/squashfs-root/plugins/linuxdeploy-plugin-appimage/usr/bin/appimagetool"
+  [ -x "$appimagetool" ] || die "falta appimagetool en $EXTRACT"
+  ARCH=x86_64 "$appimagetool" "$appdir" "$appimage" >/dev/null
+}
+
 VERSION="$(python3 -c 'import json;print(json.load(open("'"$ROOT"'/package.json"))["version"])')"
 DEB="$BUNDLE/deb/OpenWave_${VERSION}_amd64.deb"
 APPIMAGE="$BUNDLE/appimage/OpenWave_${VERSION}_amd64.AppImage"
@@ -59,18 +112,7 @@ if [ ! -f "$APPIMAGE" ]; then
   [ -d "$APPDIR" ] || die "falta $APPDIR: el build de AppImage no avanzó"
   [ -x "$LD_CACHE/linuxdeploy-x86_64.AppImage" ] ||
     die "falta linuxdeploy en $LD_CACHE (¿nunca corrió «tauri build --bundles appimage»?)"
-
-  if [ ! -x "$EXTRACT/squashfs-root/AppRun" ]; then
-    log "Extrayendo linuxdeploy en $EXTRACT"
-    mkdir -p "$EXTRACT"
-    (cd "$EXTRACT" && "$LD_CACHE/linuxdeploy-x86_64.AppImage" --appimage-extract >/dev/null)
-  fi
-
-  # El strip embebido no entiende `.relr.dyn`; se cambia por el del sistema.
-  if [ ! -e "$EXTRACT/squashfs-root/usr/bin/strip.orig" ]; then
-    mv "$EXTRACT/squashfs-root/usr/bin/strip" "$EXTRACT/squashfs-root/usr/bin/strip.orig"
-  fi
-  ln -sf "$(command -v strip)" "$EXTRACT/squashfs-root/usr/bin/strip"
+  ensure_linuxdeploy_extract
 
   log "Empaquetando con linuxdeploy (strip del sistema, plugins gtk/gstreamer)"
   PATH="$EXTRACT/squashfs-root/usr/bin:$LD_CACHE:$PATH" \
@@ -79,6 +121,7 @@ if [ ! -f "$APPIMAGE" ]; then
     --plugin gtk --plugin gstreamer --output appimage
   [ -f "$APPIMAGE" ] || die "no salió el AppImage (ver la salida de linuxdeploy)"
 fi
+restaurar_recursos_appimage "$APPDIR" "$APPIMAGE"
 
 if [ "$ARCH" = "1" ]; then
   log "==> .pkg.tar.zst (Arch)"

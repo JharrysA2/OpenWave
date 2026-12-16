@@ -994,7 +994,6 @@ fn escaleras_y_topes_rapidos() {
 
 #[cfg(unix)]
 #[tokio::test]
-#[ignore = "proceso hijo real local"]
 async fn cancelar_mata_el_arbol_de_procesos() {
     use std::os::unix::fs::PermissionsExt;
 
@@ -1055,6 +1054,82 @@ async fn cancelar_mata_el_arbol_de_procesos() {
     for &pid in &lineas {
         assert!(!proceso_vivo(pid), "el pid {pid} debe estar muerto");
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn preparaciones_concurrentes_de_la_misma_cancion_no_duplican() {
+    let descargas = Arc::new(AtomicUsize::new(0));
+    let contador = Arc::clone(&descargas);
+    let media = MockMedia::new().with_download_video(move |_, _, out, _, progress| {
+        contador.fetch_add(1, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(120));
+        let path = PathBuf::from(out.to_string_lossy().replace("%(ext)s", "mp4"));
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(&path, b"video").unwrap();
+        progress(MediaProgressEvent::Finished);
+        Ok(())
+    });
+    let ctx = Ctx::build(
+        media,
+        MockCookies::new(),
+        MockVideoclip::identity(),
+        MockDesfase::new(Some(0.0)),
+        MockDb::new(),
+        None,
+    );
+    let m1 = Arc::clone(&ctx.manager);
+    let m2 = Arc::clone(&ctx.manager);
+    let t1 = tokio::spawn(async move { m1.prepare_video("conc_video1", true, None).await });
+    let t2 = tokio::spawn(async move { m2.prepare_video("conc_video1", true, None).await });
+    t1.await.unwrap().unwrap();
+    t2.await.unwrap().unwrap();
+
+    assert_eq!(descargas.load(Ordering::SeqCst), 1);
+    assert_eq!(ctx.media.attempts().len(), 1);
+    assert_eq!(progreso(&ctx, "conc_video1").status, "done");
+    assert!(ctx.output("conc_video1").is_some());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn preparaciones_concurrentes_de_videos_distintos_no_se_bloquean() {
+    let activos = Arc::new(AtomicUsize::new(0));
+    let max_activos = Arc::new(AtomicUsize::new(0));
+    let activos_c = Arc::clone(&activos);
+    let max_c = Arc::clone(&max_activos);
+    let media = MockMedia::new().with_download_video(move |_, _, out, _, progress| {
+        let ahora = activos_c.fetch_add(1, Ordering::SeqCst) + 1;
+        max_c.fetch_max(ahora, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(150));
+        let path = PathBuf::from(out.to_string_lossy().replace("%(ext)s", "mp4"));
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(&path, b"video").unwrap();
+        progress(MediaProgressEvent::Finished);
+        activos_c.fetch_sub(1, Ordering::SeqCst);
+        Ok(())
+    });
+    let ctx = Ctx::build(
+        media,
+        MockCookies::new(),
+        MockVideoclip::identity(),
+        MockDesfase::new(Some(0.0)),
+        MockDb::new(),
+        None,
+    );
+    let m1 = Arc::clone(&ctx.manager);
+    let m2 = Arc::clone(&ctx.manager);
+    let t1 = tokio::spawn(async move { m1.prepare_video("conc_a", true, None).await });
+    let t2 = tokio::spawn(async move { m2.prepare_video("conc_b", true, None).await });
+    t1.await.unwrap().unwrap();
+    t2.await.unwrap().unwrap();
+
+    assert_eq!(max_activos.load(Ordering::SeqCst), 2);
+    assert_eq!(ctx.media.attempts().len(), 2);
+    assert!(ctx.output("conc_a").is_some());
+    assert!(ctx.output("conc_b").is_some());
 }
 
 #[cfg(unix)]

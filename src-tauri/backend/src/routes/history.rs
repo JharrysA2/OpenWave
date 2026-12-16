@@ -1,4 +1,4 @@
-//! Rutas de historial (Ola B stub).
+//! Rutas de historial.
 
 use axum::body::Bytes;
 use axum::extract::{RawQuery, State};

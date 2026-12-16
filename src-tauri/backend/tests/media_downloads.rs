@@ -958,6 +958,99 @@ async fn rutas_downloads_contrato_y_sse() {
     assert!(text.contains("\"total\":3"));
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn descarga_usa_cookies_txt_primero_y_reintenta_itag18() {
+    let (_dir, config) = test_config();
+    write_fake_qjs(&config);
+    let args_log = config.data_dir.join("yt_retry.log");
+    let script = format!(
+        r#"printf '%s\n' '===' "$@" >> {args}
+fmt=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "-f" ]; then fmt="$a"; fi
+  prev="$a"
+done
+if [ "$fmt" != "18/best" ]; then
+  printf 'ERROR: formato no disponible\n' >&2
+  exit 1
+fi
+url=""
+for a in "$@"; do url="$a"; done
+vid="${{url##*v=}}"
+out=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "-o" ]; then out="$a"; fi
+  prev="$a"
+done
+outdir=$(dirname "$out")
+mkdir -p "$outdir"
+file="$outdir/$vid.webm"
+printf 'fuente' > "$file"
+printf 'OWMETA:18|96.0|aac\n'
+printf 'OWFILE:%s\n' "$file"
+exit 0
+"#,
+        args = sh_quote(&args_log.to_string_lossy())
+    );
+    write_fake_ytdlp(&config, &script);
+    let ff_log = config.data_dir.join("ff_retry.log");
+    write_fake_ffmpeg(&config, &ffmpeg_script(&ff_log, false));
+    std::fs::write(
+        &config.cookies_file,
+        "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t4102444800\tSID\tabc\n",
+    )
+    .unwrap();
+
+    let cache = Arc::new(MockCache::new());
+    let db = Arc::new(MockDatabase::new());
+    let state = downloads_state(
+        config.clone(),
+        Arc::clone(&cache),
+        Arc::clone(&db),
+        Arc::new(MockCookies::none()),
+        Arc::new(MockLyrics::failing()),
+    );
+    let manager = DownloadsManager::new(state.registry.clone());
+    manager
+        .do_download(DownloadRequest {
+            video_id: "retrycookies1".into(),
+            title: "Retry".into(),
+            artist: "Art".into(),
+            ..DownloadRequest::default()
+        })
+        .await;
+
+    let p = cache
+        .progress
+        .lock()
+        .unwrap()
+        .get("retrycookies1")
+        .cloned()
+        .unwrap();
+    assert_eq!(p.status, "done", "progreso: {p:?}");
+    assert!(config.music_dir.join("retrycookies1.mp3").is_file());
+
+    let texto = std::fs::read_to_string(&args_log).unwrap();
+    let bloques: Vec<&str> = texto
+        .split("===")
+        .filter(|b| !b.trim().is_empty())
+        .collect();
+    assert_eq!(
+        bloques.len(),
+        3,
+        "3 intentos: cookies, sin cookies, itag 18"
+    );
+    assert!(bloques[0].contains("--cookies"));
+    assert!(bloques[0].contains("-f\nbestaudio/best"));
+    assert!(!bloques[1].contains("--cookies"));
+    assert!(bloques[1].contains("-f\nbestaudio/best"));
+    assert!(!bloques[2].contains("--cookies"));
+    assert!(bloques[2].contains("-f\n18/best"));
+}
+
 #[tokio::test]
 async fn sse_timeout_cierra_con_error_explicito() {
     let cache = Arc::new(MockCache::new());

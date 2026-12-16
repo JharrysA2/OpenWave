@@ -26,7 +26,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -1200,6 +1200,11 @@ pub fn is_bot_check(text: &str) -> bool {
 /// Limpiar un error de yt-dlp: sin URLs firmadas, ni rutas de datos, ni
 /// secretos; una sola línea corta.
 pub fn sanitize_error(raw: &str, config: Option<&AppConfig>) -> String {
+    static URL_RE: OnceLock<regex::Regex> = OnceLock::new();
+    static HEADER_RE: OnceLock<regex::Regex> = OnceLock::new();
+    static BEARER_RE: OnceLock<regex::Regex> = OnceLock::new();
+    static COOKIE_VALUE_RE: OnceLock<regex::Regex> = OnceLock::new();
+
     let mut texto = raw.to_string();
     if let Some(cfg) = config {
         let data = cfg.data_dir.display().to_string();
@@ -1208,9 +1213,30 @@ pub fn sanitize_error(raw: &str, config: Option<&AppConfig>) -> String {
         }
     }
     // El qué: cualquier URL (puede llevar firmas/tokens) se resume.
-    if let Ok(re) = regex::Regex::new(r#"https?://[^\s'"<>]+"#) {
-        texto = re.replace_all(&texto, "<url>").into_owned();
-    }
+    let url_re = URL_RE.get_or_init(|| regex::Regex::new(r#"https?://[^\s'"<>]+"#).expect("regex"));
+    texto = url_re.replace_all(&texto, "<url>").into_owned();
+    // Cabeceras sensibles (aunque vengan dentro de otra línea de log) y
+    // valores de cookies de sesión/portadores: nunca deben acabar en logs ni
+    // respuestas de error.
+    let header_re = HEADER_RE.get_or_init(|| {
+        regex::Regex::new(r"(?i)\b(?:cookie|set-cookie|authorization)\s*:\s*[^\r\n]+")
+            .expect("regex")
+    });
+    texto = header_re.replace_all(&texto, "<redacted>").into_owned();
+    let bearer_re = BEARER_RE
+        .get_or_init(|| regex::Regex::new(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+").expect("regex"));
+    texto = bearer_re
+        .replace_all(&texto, "Bearer <redacted>")
+        .into_owned();
+    let cookie_value_re = COOKIE_VALUE_RE.get_or_init(|| {
+        regex::Regex::new(
+            r"(?i)\b(?:SID|HSID|SSID|APISID|SAPISID|LOGIN_INFO|__Secure-[13]PSID|__Secure-[13]PAPISID)=[^;\s]+",
+        )
+        .expect("regex")
+    });
+    texto = cookie_value_re
+        .replace_all(&texto, "<redacted>")
+        .into_owned();
     // Líneas de cabeceras/cookies si aparecieran.
     let mut lineas: Vec<String> = texto
         .lines()

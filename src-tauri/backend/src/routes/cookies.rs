@@ -1,4 +1,4 @@
-//! Rutas de cookies de YouTube (Ola B stub).
+//! Rutas de cookies de YouTube.
 
 use axum::body::Bytes;
 use axum::extract::State;

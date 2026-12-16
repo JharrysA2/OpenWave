@@ -10,10 +10,10 @@
 //!   por la API.
 
 use std::collections::HashSet;
+use std::ffi::OsString;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -21,9 +21,11 @@ use async_trait::async_trait;
 use chrono::{DateTime, Local};
 use serde_json::{json, Value};
 
+use crate::config::AppConfig;
 use crate::contracts::CookiesService;
 use crate::security::{ApiResult, AppError};
 use crate::state::ServiceRegistry;
+use crate::ytdlp::{self, ProcessError, ProcessOptions};
 
 /// Tamaño máximo aceptado para un `cookies.txt` (512 KB).
 pub const MAX_BYTES: usize = 512 * 1024;
@@ -55,6 +57,7 @@ fn error_json(mensaje: impl Into<String>) -> Value {
     json!({ "ok": false, "error": mensaje.into() })
 }
 
+#[cfg(test)]
 fn clean_error(mensaje: &str) -> String {
     let texto = mensaje.split_whitespace().collect::<Vec<_>>().join(" ");
     texto.chars().take(240).collect()
@@ -202,8 +205,8 @@ pub trait SessionVerifier: Send + Sync {
     async fn verify(&self, cookie_file: &Path) -> Value;
 }
 
-fn classify_ytdlp_error(detalle: &str) -> Value {
-    let limpio = clean_error(detalle);
+fn classify_ytdlp_error(detalle: &str, config: Option<&AppConfig>) -> Value {
+    let limpio = ytdlp::sanitize_error(detalle, config);
     let bajo = limpio.to_lowercase();
     if bajo.contains("playlist does not exist")
         || bajo.contains("sign in")
@@ -271,63 +274,63 @@ impl YtdlpSessionVerifier {
 #[async_trait]
 impl SessionVerifier for YtdlpSessionVerifier {
     async fn verify(&self, cookie_file: &Path) -> Value {
-        let mut ultimo_error: Option<std::io::Error> = None;
+        let config = self.deps.config.as_ref();
+        let mut ultimo_error: Option<String> = None;
         for binario in self.ytdlp_candidates() {
-            let mut cmd = tokio::process::Command::new(&binario);
-            cmd.arg("--ignore-config")
-                .arg("--flat-playlist")
-                .arg("--no-warnings")
-                .arg("--no-progress")
-                .arg("--socket-timeout")
-                .arg("20")
-                .arg("--cache-dir")
-                .arg(&self.deps.config.yt_dlp_cache_dir)
-                .arg("--cookies")
-                .arg(cookie_file)
-                .arg("--dump-single-json")
-                .arg(URL_COMPROBACION)
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .kill_on_drop(true);
-            #[cfg(windows)]
-            {
-                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-                cmd.creation_flags(CREATE_NO_WINDOW);
-            }
-            let child = match cmd.spawn() {
-                Ok(child) => child,
-                Err(err) => {
+            let args: Vec<OsString> = vec![
+                "--ignore-config".into(),
+                "--flat-playlist".into(),
+                "--no-warnings".into(),
+                "--no-progress".into(),
+                "--socket-timeout".into(),
+                "20".into(),
+                "--cache-dir".into(),
+                config.yt_dlp_cache_dir.as_os_str().to_os_string(),
+                "--cookies".into(),
+                cookie_file.as_os_str().to_os_string(),
+                "--dump-single-json".into(),
+                URL_COMPROBACION.into(),
+            ];
+            let options = ProcessOptions {
+                timeout: VERIFY_TIMEOUT,
+                max_stdout_bytes: 8 * 1024 * 1024,
+                max_stderr_bytes: 128 * 1024,
+                ..ProcessOptions::default()
+            };
+            let output = match ytdlp::run_process(&binario, &args, &options).await {
+                Ok(output) => output,
+                Err(ProcessError::Spawn(err)) => {
                     ultimo_error = Some(err);
                     continue;
                 }
-            };
-            let output = match tokio::time::timeout(VERIFY_TIMEOUT, child.wait_with_output()).await
-            {
-                Ok(Ok(output)) => output,
-                Ok(Err(err)) => {
-                    return error_json(format!(
-                        "No se pudieron verificar las cookies: {}",
-                        clean_error(&err.to_string())
-                    ));
-                }
-                Err(_) => {
+                Err(ProcessError::Timeout) => {
                     return error_json(
                         "No se pudo conectar con YouTube para comprobar las cookies. \
                          Revisa tu conexión e inténtalo de nuevo; no se guardó nada.",
                     );
                 }
+                Err(ProcessError::Cancelled) => {
+                    return error_json(
+                        "No se pudo conectar con YouTube para comprobar las cookies. \
+                         Revisa tu conexión e inténtalo de nuevo; no se guardó nada.",
+                    );
+                }
+                Err(err) => {
+                    return error_json(format!(
+                        "No se pudieron verificar las cookies: {}",
+                        ytdlp::sanitize_error(&err.to_string(), Some(config))
+                    ));
+                }
             };
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            if !output.status.success() {
-                let detalle = if stderr.trim().is_empty() {
-                    stdout.trim()
+            if !output.success() {
+                let detalle = if !output.stderr.trim().is_empty() {
+                    output.stderr.clone()
                 } else {
-                    stderr.trim()
+                    output.stdout_text()
                 };
-                return classify_ytdlp_error(detalle);
+                return classify_ytdlp_error(detalle.trim(), Some(config));
             }
+            let stdout = output.stdout_text();
             let info: Value = match serde_json::from_str(stdout.trim()) {
                 Ok(Value::Object(map)) => Value::Object(map),
                 Ok(_) => {
@@ -347,10 +350,9 @@ impl SessionVerifier for YtdlpSessionVerifier {
         }
         error_json(format!(
             "No se pudieron verificar las cookies: {}",
-            clean_error(
-                &ultimo_error
-                    .map(|e| e.to_string())
-                    .unwrap_or_else(|| "yt-dlp no está disponible".to_string())
+            ytdlp::sanitize_error(
+                &ultimo_error.unwrap_or_else(|| "yt-dlp no está disponible".to_string()),
+                Some(config),
             )
         ))
     }
@@ -625,6 +627,7 @@ mod tests {
     fn clasifica_errores_de_ytdlp_como_python() {
         let sin_sesion = classify_ytdlp_error(
             "ERROR: [youtube:tab] WL: YouTube said: The playlist does not exist.",
+            None,
         );
         assert_eq!(sin_sesion["ok"], false);
         assert!(sin_sesion["error"]
@@ -632,13 +635,24 @@ mod tests {
             .unwrap()
             .contains("sesión válida"));
 
-        let red = classify_ytdlp_error("Unable to download webpage: timed out");
+        let red = classify_ytdlp_error("Unable to download webpage: timed out", None);
         assert_eq!(red["ok"], false);
         assert!(red["error"].as_str().unwrap().contains("conectar"));
 
-        let otro = classify_ytdlp_error("boom interno");
+        let otro = classify_ytdlp_error("boom interno", None);
         assert_eq!(otro["ok"], false);
         assert!(otro["error"].as_str().unwrap().contains("boom interno"));
+
+        let secreto = classify_ytdlp_error(
+            "ERROR: fallo con Cookie: SID=secreto123; Authorization: Bearer abc.def \
+             en https://youtube.test/x?token=topsecret",
+            None,
+        );
+        let texto = secreto["error"].as_str().unwrap();
+        assert!(!texto.contains("secreto123"));
+        assert!(!texto.contains("abc.def"));
+        assert!(!texto.contains("topsecret"));
+        assert!(texto.contains("fallo con"));
         assert!(clean_error("  una\n   dos  ").chars().count() <= 240);
     }
 

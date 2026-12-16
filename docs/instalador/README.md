@@ -4,17 +4,17 @@ Instalador de Windows en español (es-ES) con flujo **«siguiente, siguiente,
 siguiente»**: aceptación de licencia, selector de carpeta con `Browse`,
 accesos directos configurables e inicio con Windows.
 
-El instalador lleva **todo dentro**: la app Tauri, el backend Python con todas
-sus dependencias (Python embebido, sin instalar nada en el sistema) y
-`ffmpeg.exe` (necesario para descargar MP3 y para la reproducción en calidad
-«Baja»).
+El instalador lleva **todo dentro**: la app Tauri, el backend Rust nativo
+(`backend\openwave-backend.exe`), `yt-dlp` standalone 2026.11.23, QuickJS-ng
+0.18.0, `ffmpeg.exe` (necesario para descargar MP3, calidad «Baja» y vídeo de
+fondo) y sus licencias. No requiere Python ni instalar nada en el sistema.
 
 ---
 
 ## 🔨 Cómo se construye
 
-Solo en Windows (el Python embebido es de amd64). Una sola vez, en la raíz
-del repositorio:
+Solo en Windows (el payload es x64 y compila `openwave-backend.exe` con
+`cargo`). Una sola vez, en la raíz del repositorio:
 
 ```powershell
 npm install
@@ -44,30 +44,33 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass \
 |------|--------|----------|
 | 1 | `scripts/generate-license.ps1` | `build/windows/licencia.txt` + `licencia.rtf` |
 | 1b | `scripts/generate-installer-art.ps1` | `build/windows/banner.bmp` (493×58) + `dialog.bmp` (493×312) |
-| 2 | `scripts/prepare-runtime.ps1` | `build/staging/{backend,runtime,ffmpeg}` |
+| 2 | `scripts/prepare-runtime.ps1` | `build/staging/{backend,yt-dlp,qjs,ffmpeg,licenses,.openwave-installed}` |
+| 2b | `scripts/package-appx.ps1` | `build/windows/openwave-identity.msix/.cer` (paquete sparse de identidad) |
 | 3 | `npx tauri build --bundles msi` | Compila y enlaza el MSI |
 | 3b | `scripts/msi-postprocess.ps1` | Tipografía del MSI enlazado: títulos sin negrita, `WixUI_Font_Bigger` a 11 pt |
-| 4 | `scripts/verify-msi.ps1` | **Gate automático**: lo ejecuta `package-windows.ps1` al final (74 checks); si falla, el build falla antes de dar por bueno el instalador |
+| 4 | `scripts/verify-msi.ps1` | **Gate automático**: lo ejecuta `package-windows.ps1` al final (82 checks); si falla, el build falla antes de dar por bueno el instalador |
 
 `prepare-runtime.ps1` es idempotente: deja `build/staging/.ready` y solo se
-vuelve a ejecutar si cambia `backend/requirements-runtime.txt`, si cambia el
-código de `backend/*.py` (hash guardado en el marcador) o con `-Force`.
+vuelve a ejecutar si cambian los pines de las herramientas, si cambia el
+código Rust del backend (`src-tauri/backend/src`, `Cargo.toml`/`Cargo.lock`,
+hash guardado en el marcador) o con `-Force`.
 
 > **Ojo con `-SkipRuntime`**: salta `prepare-runtime.ps1` por completo y NO
 > refresca `build/staging/backend`. Si el builda con `-SkipRuntime` y ha
-> cambiado código del backend, **el MSI empaqueta el backend viejo** (pasó en
-> la práctica: el seek seguía reiniciando la canción en la app «instalada»
-> con el fix ya commiteado). Con cambios en `backend/`, builda **sin**
+> cambiado el backend Rust, **el MSI empaqueta el `openwave-backend.exe`
+> viejo** (pasó en la práctica con cambios que no llegaban a la app
+> «instalada»). Con cambios en `src-tauri/backend/`, builda **sin**
 > `-SkipRuntime`.
 
 > **Obligatorio**: `tauri build` falla si `build/staging` no existe, porque
 > `bundle.resources` en `tauri.conf.json` apunta ahí. Por eso el paso 2 no se
 > puede saltar en un repo nuevo. Lo mismo vale para `cargo check` y
 > `tauri dev` (el `build.rs` de Tauri valida esos paths): en desarrollo basta
-> con crear los directorios vacíos
-> (`mkdir -p build/staging/{backend,runtime,ffmpeg}` en Linux/WSL,
-> `New-Item -ItemType Directory -Force build\staging\{backend,runtime,ffmpeg}`
-> en Windows); el contenido solo lo necesita el empaquetado.
+> con crear los directorios vacíos y la marca
+> (`mkdir -p build/staging/{backend,yt-dlp,qjs,ffmpeg,licenses} && touch build/staging/.openwave-installed`
+> en Linux/WSL; en Windows `New-Item -ItemType Directory -Force build\staging\{backend,yt-dlp,qjs,ffmpeg,licenses\}`
+> y `New-Item -ItemType File -Force build\staging\.openwave-installed`); el
+> contenido solo lo necesita el empaquetado.
 
 ### Descargas con hash
 
@@ -76,10 +79,10 @@ pines del propio script:
 
 | Recurso | Versión | Pinned por |
 |---------|---------|-----------|
-| Python embeddable | 3.14.7 | `d297e5ff…` |
+| `yt-dlp.exe` (release oficial) | 2026.11.23 | `622ed480…` |
+| QuickJS-ng (`qjs-windows-x86_64.exe`) | 0.18.0 | `ff03398d…` |
 | ffmpeg (gyan.dev) | 9.0.2 | `60f46726…` |
-| `requirements-runtime.txt` | cierre transitivo completo | pines exactos |
-| `get-pip.py` | — | única descarga sin hash (solo arranca pip y se desinstala; se registra su hash en el marcador) |
+| Licencias (`LICENSE`/`THIRD_PARTY_LICENSES.txt` de yt-dlp, QuickJS-ng y FFmpeg) | mismas versiones | SHA-256 en el script |
 
 Si un proveedor publica una versión nueva, el script **falla a propósito**
 con el hash esperado y el obtenido para que se actualice el pin.
@@ -97,10 +100,10 @@ con el hash esperado y el obtenido para que se actualice el pin.
 | `LICENSE` | GPL-3.0-or-later |
 | `scripts/generate-license.ps1` | Compone ambos textos en `build/windows/licencia.txt` (9 pt, interlineado compacto) |
 | `scripts/generate-installer-art.ps1` | Gráficos de marca del asistente: `banner.bmp` + `dialog.bmp` |
-| `scripts/prepare-runtime.ps1` | Python embebido + deps + ffmpeg → `build/staging/` |
+| `scripts/prepare-runtime.ps1` | Compila `openwave-backend.exe` y descarga yt-dlp, QuickJS-ng, ffmpeg y licencias → `build/staging/` |
 | `scripts/msi-postprocess.ps1` | UPDATE de `TextStyle` en el MSI ya enlazado (sin negrita en títulos) |
 | `scripts/package-windows.ps1` | Orquesta todo, post-procesa y renombra el MSI |
-| `scripts/verify-msi.ps1` | Lee las tablas del MSI por COM y ejecuta las 67 comprobaciones |
+| `scripts/verify-msi.ps1` | Lee las tablas del MSI por COM y ejecuta las 82 comprobaciones |
 
 ### Estructura instalada
 
@@ -108,9 +111,12 @@ con el hash esperado y el obtenido para que se actualice el pin.
 C:\Program Files\OpenWave\
 ├── OpenWave.exe
 ├── LICENSE
-├── backend\            ← solo código .py (sin tests ni cachés)
-├── runtime\            ← python.exe + Lib\site-packages (sin pip)
-└── ffmpeg\ffmpeg.exe
+├── backend\openwave-backend.exe
+├── yt-dlp\yt-dlp.exe
+├── qjs\qjs.exe
+├── ffmpeg\ffmpeg.exe
+├── licenses\          ← licencias de yt-dlp, QuickJS-ng y ffmpeg
+└── .openwave-installed
 ```
 
 Los datos **nunca** van en `Program Files`, sino en `C:\ProgramData\OpenWave`
@@ -125,36 +131,46 @@ Las preferencias y listas viven además en el perfil WebView2 del usuario
 
 ### Ciclo de vida del backend
 
-El servidor Python **va dentro del MSI** (todo `backend\`, `runtime\` y
-`ffmpeg\` son filas de la tabla `File`, y `verify-msi.ps1` lo exige con tres
-checks de payload), y no hay nada que arrancar a mano: lo gestiona el propio
-`OpenWave.exe` (`src-tauri/src/lib.rs`).
+El servidor Rust **va dentro del MSI** (`backend\openwave-backend.exe`,
+`yt-dlp\`, `qjs\`, `ffmpeg\`, `licenses\` y `.openwave-installed` son filas
+de la tabla `File`, y `verify-msi.ps1` lo exige en el payload), y no hay
+nada que arrancar a mano: lo gestiona el propio `OpenWave.exe`
+(`src-tauri/src/lib.rs`).
 
 1. **Al abrir la app** (`setup`), si `127.0.0.1:8765` no responde ya, lanza
-   en segundo plano `runtime\python.exe backend\main.py` (con consola
-   oculta), `OPENWAVE_DATA_DIR=C:\ProgramData\OpenWave` y `runtime\` y
-   `ffmpeg\` delante en `PATH`. La espera de `GET /health` (hasta 15 s)
+   en segundo plano `backend\openwave-backend.exe` (con consola oculta),
+   `OPENWAVE_DATA_DIR=C:\ProgramData\OpenWave`,
+   `OPENWAVE_LIFECYCLE_STDIN=1`, `OPENWAVE_APP_VERSION` y las rutas de
+   `yt-dlp`, `qjs` y `ffmpeg` en `OPENWAVE_YTDLP`/`OPENWAVE_QJS`/
+   `OPENWAVE_FFMPEG` y `PATH`. La espera de `GET /health` (hasta 15 s)
    corre en un **hilo aparte**: `setup()` no bloquea y la ventana pinta
-   desde el primer frame (antes el bucle de eventos no arrancaba hasta
-   15 s, con la ventana congelada).
+   desde el primer frame.
 2. **Si el puerto ya responde** (otra instancia abierta, o un backend que
-   sobrevivió a un cierre brusco), no lanza otro: reutiliza ese.
-3. **Al cerrar la ventana** (`CloseRequested`) hace `child.kill()` sobre
-   *su* proceso hijo: muere `python.exe` y con él uvicorn. Si la app muere
-   sin pasar por ese cierre («Finalizar tarea»), el backend se queda vivo y
-   el paso 2 lo reutiliza en el siguiente arranque.
+   sobrevivió a un cierre brusco), no lanza otro: reutiliza ese. Si es un
+   OpenWave huérfano con PID conocido, la app espera su cierre y lo termina
+   si hace falta antes de arrancar el suyo.
+3. **Al cerrar la ventana** (`CloseRequested`) escribe `shutdown` por el
+   stdin del backend (o cierra el pipe, que equivale a EOF): el backend deja
+   de aceptar conexiones y se cierra ordenadamente con un tope de 2 s para
+   SSE/streaming/descargas abiertas. Si no sale en 3 s, la app mata el árbol
+   de procesos. Si la app muere de golpe («Finalizar tarea»), el pipe se
+   cierra solo y el backend sale ordenadamente; en Unix, además, los
+   subprocesos `yt-dlp`/`ffmpeg` van en grupos propios para no quedar
+   huérfanos.
 
-**El backend en frío tarda ~15-20 s en servir** (imports de Python +
-escaneo de Defender del runtime recién instalado), así que la pantalla de
-inicio no decide con un solo chequeo: `utils/backendHealth.js` abre una
-**ventana de gracia de 30 s** (`BOOT_GRACE_MS`) reintentando cada 1,5 s
-(`BOOT_RETRY_INTERVAL_MS`) mientras muestra «Iniciando…»; si el backend
-responde, la pantalla se desvanece; si la gracia se agota, aparece el
-estado de error con su código (p. ej. `E-CNX-01`) y, más tarde, el overlay
-se desvanece solo si el backend acaba de subir.
+**El backend Rust en frío responde `/health` en torno a ~0,3–0,6 s** (sin
+CPython ni imports pesados; ver `docs/research/rust-backend/ola-d-hardening.md`),
+así que la pantalla de inicio suele desvanecerse casi al instante. Aun así
+`utils/backendHealth.js` mantiene una **ventana de gracia de 30 s**
+(`BOOT_GRACE_MS`) reintentando cada 1,5 s (`BOOT_RETRY_INTERVAL_MS`) mientras
+muestra «Iniciando…» para equipos lentos o con Defender escaneando la primera
+ejecución; si el backend responde, la pantalla se desvanece; si la gracia se
+agota, aparece el estado de error con su código (p. ej. `E-CNX-01`) y, más
+tarde, el overlay se desvanece solo si el backend acaba de subir.
 
-El stderr del backend (arranques, tracebacks, warmup) cae en
-`C:\ProgramData\OpenWave\backend.err.log`.
+El stderr del backend (arranques y avisos) cae en
+`C:\ProgramData\OpenWave\backend.err.log`; el log rotativo del backend vive en
+`C:\ProgramData\OpenWave\openwave.log`.
 
 ---
 
@@ -264,8 +280,8 @@ El stderr del backend (arranques, tracebacks, warmup) cae en
   previas, con `soundwave.db` → `openwave.db`) sin borrar el origen y con
   marcador `.migrated.json`.
   **La instalación se detecta por el LAYOUT, no por la escritura**
-  (`lib.rs::es_instalado` / `config._es_instalado`: ruta bajo `Program
-  Files` o hermano `runtime\` junto a `backend\`): en la primera prueba
+  (`lib.rs::es_instalado` / `config.rs::is_installed`: ruta bajo `Program
+  Files` o hermano `.openwave-installed`/`runtime\` junto a `backend\`): en la primera prueba
   real la app se lanzó elevada desde la última página del instalador, el
   código resultó escribible y los datos acabaron OTRA VEZ en Archivos de
   Programas. Con la regla de layout, instalado → siempre ProgramData,
@@ -296,9 +312,10 @@ El stderr del backend (arranques, tracebacks, warmup) cae en
   respuesta: `api.js` ve un `TypeError`, `markOffline` lo etiqueta
   `E-CNX-01` y la UI insiste en «Sin conexión con el servidor» **con el
   backend en marcha** — exactamente lo visto en las dos primeras pruebas del
-  MSI. Origen real + dev:1420 en `_ORIGENES_CORS` (`backend/main.py`), que
-  usan tanto el middleware como el handler de errores internos; testeado en
-  `TestCorsOrigenEmpaquetado`.
+  MSI. Origen real + dev:1420 en `ALLOWED_CORS_ORIGINS`
+  (`src-tauri/backend/src/security.rs`; equivalente en el legado
+  `backend/main.py`), que usan tanto el middleware como el handler de errores
+  internos; cubierto por `tests/infra.rs` y `tests/security_hardening.rs`.
 
 ---
 
@@ -333,10 +350,11 @@ Compilar, **cerrar la app si está abierta** y ejecutar el MSI.
 ### Post-instalación
 
 9. La app arranca con la pantalla **«Iniciando OpenWave…»** (ventana de
-   gracia de 30 s con reintentos cada 1,5 s): cuando el backend responde
-   (~5-20 s en frío la primera vez), la pantalla se desvanece sola y entra
-   a la app. Con el backend caído de verdad, a los 30 s aparece el error con
-   su **código** (p. ej. `E-CNX-01`) y «Continuar sin conexión».
+   gracia de 30 s con reintentos cada 1,5 s): cuando el backend Rust responde
+   (normalmente <1 s en frío, 0,3–0,6 s medidos; la gracia cubre equipos
+   lentos o el primer escaneo de Defender), la pantalla se desvanece sola y
+   entra a la app. Con el backend caído de verdad, a los 30 s aparece el
+   error con su **código** (p. ej. `E-CNX-01`) y «Continuar sin conexión».
 10. Acceso directo creado en el escritorio apuntando al `.exe` instalado; la
     entrada `Inicio ▸ OpenWave` la aporta el paquete de identidad, no un
     `.lnk` del MSI.
@@ -386,20 +404,23 @@ Compilar, **cerrar la app si está abierta** y ejecutar el MSI.
 
 ### Regresión rápida tras cada cambio
 
-- `ruff check backend/ && python -m pytest` en `backend/` (399 tests).
-- `npm test` (frontend, 938 tests).
+- Backend Rust: `cd src-tauri && cargo fmt --all --check && cargo test -p openwave-backend --no-fail-fast`.
+- Backend Python legado (no se empaqueta): `cd backend && ../backend/venv/bin/python -m pytest -q`
+  y `../backend/venv/bin/python -m ruff check . && ../backend/venv/bin/python -m ruff format --check .` (705 tests, 29 ficheros).
+- `npm test` (frontend, 1160 tests en 69 ficheros).
 - Tras recompilar: **`package-windows.ps1` ya ejecuta `verify-msi.ps1` solo**
   (gate: si alguna comprobación falla, el build aborta). Para repetirlo a
   mano: `powershell -ExecutionPolicy Bypass -File scripts\verify-msi.ps1`
-  → 74 comprobaciones sobre las tablas del MSI (flujo del asistente, incluido
+  → 82 comprobaciones sobre las tablas del MSI (flujo del asistente, incluido
   el modo mantenimiento, valores por defecto de las casillas, licencia embebida,
   textos de progreso de `ActionText`, tipografía de `TextStyle`, gráficos de
   marca, limpieza de INSTALLDIR y del acceso directo de Inicio heredado
   (`CMP_LegacyStartCleanup`), registro AppUserModelId de agrupación en el
-  Administrador de Tareas, payload: backend + Python embebido + ffmpeg y
-  `main.py` al día, e icono del taskbar: `Assets\` (base + set targetsize de
-  45 variantes) en el payload y el mismo set + `resources.pri` dentro del
-  msix), sin instalar nada.
+  Administrador de Tareas, payload Rust: `backend\openwave-backend.exe` +
+  `yt-dlp\yt-dlp.exe` + `qjs\qjs.exe` + `ffmpeg\ffmpeg.exe` + licencias +
+  `.openwave-installed` y coherencia con el staging, e icono del taskbar:
+  `Assets\` (base + set targetsize de 45 variantes) en el payload y el mismo
+  set + `resources.pri` dentro del msix), sin instalar nada.
 
 ---
 
@@ -435,7 +456,8 @@ usan `Invoke-Native`, que baja `$ErrorActionPreference` durante la llamada:
 nuevas a comandos nativos, pásalas por ahí (o por `Invoke-Checked`).
 
 **`ModuleNotFoundError: No module named 'cache'` al arrancar la app instalada
-(el backend no levanta).** El Python embebido lleva un `python314._pth`, que
+(histórico, etapa Python embebido; el payload actual es Rust y no incluye
+Python).** El Python embebido lleva un `python314._pth`, que
 **sustituye** la inicialización normal de `sys.path`: solo quedan
 `python314.zip`, la propia carpeta del runtime y `Lib\site-packages`; ni la
 carpeta del script (`sys.path[0]`) ni el cwd entran. Como el backend usa

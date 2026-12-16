@@ -818,6 +818,9 @@ fn parsear_resolucion_ffmpeg(texto: &str) -> Option<(u32, u32)> {
 
 fn sanitize_error_text(stderr: &str, cookie_file: Option<&Path>, stdout: &[u8]) -> String {
     static URL_RE: OnceLock<Regex> = OnceLock::new();
+    static HEADER_RE: OnceLock<Regex> = OnceLock::new();
+    static BEARER_RE: OnceLock<Regex> = OnceLock::new();
+    static COOKIE_VALUE_RE: OnceLock<Regex> = OnceLock::new();
     let re = URL_RE.get_or_init(|| Regex::new(r"https?://\S+").expect("regex"));
     let mut texto = if stderr.trim().is_empty() {
         String::from_utf8_lossy(stdout).to_string()
@@ -833,6 +836,34 @@ fn sanitize_error_text(stderr: &str, cookie_file: Option<&Path>, stdout: &[u8]) 
             texto = texto.replace(nombre, "<cookies>");
         }
     }
+    let header_re = HEADER_RE.get_or_init(|| {
+        Regex::new(r"(?i)\b(?:cookie|set-cookie|authorization)\s*:\s*[^\r\n]+").expect("regex")
+    });
+    texto = header_re.replace_all(&texto, "<redacted>").into_owned();
+    let bearer_re =
+        BEARER_RE.get_or_init(|| Regex::new(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+").expect("regex"));
+    texto = bearer_re
+        .replace_all(&texto, "Bearer <redacted>")
+        .into_owned();
+    let cookie_value_re = COOKIE_VALUE_RE.get_or_init(|| {
+        Regex::new(
+            r"(?i)\b(?:SID|HSID|SSID|APISID|SAPISID|LOGIN_INFO|__Secure-[13]PSID|__Secure-[13]PAPISID)=[^;\s]+",
+        )
+        .expect("regex")
+    });
+    texto = cookie_value_re
+        .replace_all(&texto, "<redacted>")
+        .into_owned();
+    texto = texto
+        .lines()
+        .filter(|linea| {
+            let bajo = linea.trim_start().to_ascii_lowercase();
+            !bajo.starts_with("cookie:")
+                && !bajo.starts_with("authorization:")
+                && !bajo.starts_with("set-cookie:")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
     let limpio = texto.trim();
     let mut recorte: String = limpio
         .chars()
@@ -2054,5 +2085,23 @@ mod tests {
             serde_json::json!({"cookiesfrombrowser": "firefox"}),
         ];
         assert_eq!(parse_browser_variants(&variants), vec!["chrome", "firefox"]);
+    }
+
+    #[test]
+    fn sanitize_error_text_oculta_urls_y_secretos() {
+        let limpio = sanitize_error_text(
+            "ERROR: Cookie: SID=secreto; Authorization: Bearer abc.def \
+             https://youtube.test/x?token=topsecret /tmp/cookies.txt",
+            Some(Path::new("/tmp/cookies.txt")),
+            b"",
+        );
+        assert!(!limpio.contains("secreto"));
+        assert!(!limpio.contains("abc.def"));
+        assert!(!limpio.contains("topsecret"));
+        assert!(!limpio.contains("/tmp/cookies.txt"));
+        assert!(limpio.contains("<redacted>") || limpio.contains("[url]"));
+
+        let vacio = sanitize_error_text("", None, b"");
+        assert_eq!(vacio, "sin detalle");
     }
 }

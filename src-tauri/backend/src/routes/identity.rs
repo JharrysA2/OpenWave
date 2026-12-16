@@ -1,4 +1,4 @@
-//! Rutas de identidad local (Ola B stub).
+//! Rutas de identidad local.
 
 use axum::extract::State;
 use axum::routing::{get, post};

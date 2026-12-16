@@ -70,8 +70,9 @@ siempre 127.0.0.1), `OPENWAVE_APP_VERSION`, `OPENWAVE_LOG_FILE`,
 
 ## Limitaciones conocidas
 
-- El apagado ordenado no impone aún el tope de 2 s de uvicorn para conexiones
-  abiertas; Axum cierra de forma ordenada y la app espera hasta 3 s antes de
+- El apagado ordenado tiene el mismo tope de 2 s que uvicorn para conexiones
+  abiertas (SSE, streaming o tareas activas); al agotarlo se cierra el proceso
+  y los grupos de procesos hijos se limpian. La app espera hasta 3 s antes de
   forzar el cierre.
 - CORS usa `AllowHeaders/AllowMethods::mirror_request()` porque
   `tower-http` no permite `*` junto a `Allow-Credentials: true`.

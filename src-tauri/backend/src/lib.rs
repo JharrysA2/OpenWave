@@ -1,4 +1,4 @@
-//! Backend Rust de OpenWave — esqueleto compilable con contratos estables.
+//! Backend Rust nativo de OpenWave.
 //!
 //! Incluye la infraestructura (config, logging, seguridad, lifecycle,
 //! `/health`, `/thumbnail-proxy`, `/music`) y los servicios reales de la Ola B

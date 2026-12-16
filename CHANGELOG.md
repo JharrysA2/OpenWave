@@ -9,6 +9,7 @@ proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/spec/v2.0.
 ### Corregido
 
 - **Interfaz Linux.** El compositor de WebKitGTK podía quedarse con frames antiguos en cualquier pantalla al repintar solo regiones dañadas (scroll, cambios de canción, apertura de paneles). Las tres optimizaciones de daños (`UseDamagingInformationForCompositing`, `PropagateDamagingInformation` y `UnifyDamagedRegions`) se desactivan ahora en los ajustes de WebKit antes de crear la WebView, donde el compositor las lee, en lugar de aplicarse tarde sobre la ventana ya cargada. Se mantiene el aspecto visual y el cristal.
+- **Backend Rust: cierre y errores seguros.** El apagado ordenado corta a los 2 s aunque queden SSE, streaming o descargas activas (se cierran las tareas y se limpian los grupos de procesos `yt-dlp`/`ffmpeg`), igual que el backend Python legado. La verificación de cookies usa el mismo lanzador de procesos con grupo propio y árbol de hijos, y los errores de `yt-dlp`/cookies redactan URLs firmadas, cabeceras `Cookie`/`Authorization` y valores de sesión antes de llegar a logs, respuestas o `cookies.estado.json`.
 
 ## [1.4.0] - 2026-12-15
 
@@ -76,6 +77,12 @@ proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/spec/v2.0.
 - Parpadeo al abrir Letras o un modal en Linux («Inicio se superpone un instante»): era una regresión del compositor Skia de WebKitGTK 2.54 (bug upstream 327524) y no de la app; el binario fija `WEBKIT_USE_SKIA_FOR_COMPOSITION=0` para cualquier GPU, lo que elimina el parpadeo sin perder aceleración por hardware. Además, con GPU NVIDIA en Wayland aplica `__NV_DISABLE_EXPLICIT_SYNC=1` (frames negros o con basura al cambiar de pantalla, 311 → 0) y en X11 `WEBKIT_DISABLE_DMABUF_RENDERER=1` (ventana en blanco). Si el usuario ya fijó alguna variable, se respeta. Documentado en `docs/linux.md` (§13).
 
 ## Interno
+
+### Backend Rust (Ola D: hardening y verificación)
+
+- Añadidas pruebas de seguridad HTTP (LocalOnly/CORS/CSRF, path traversal en todas las rutas con `video_id`, rate limits por endpoint, SSRF de miniaturas), contrato de utilidades, concurrencia (descargas, precarga, streaming, vídeo y SQLite), migración desde base y `url_cache.json` de 1.4.0, cancelación de streaming, cierre con tareas activas, puerto ocupado y logs sin secretos; se desactiva el `ignore` de la prueba de árbol de procesos. Total del crate: 317 tests en verde, sin ignorados.
+- Script reproducible `scripts/measure-rust-backend.py` e informe `docs/research/rust-backend/ola-d-hardening.md` con métricas comparadas frente a la línea base F0.
+- `scripts/package-linux.sh` restaura los recursos intactos de OpenWave antes de regenerar el AppImage con `appimagetool`: `linuxdeploy`/`patchelf` añadían `RUNPATH=$ORIGIN` al QuickJS-ng static-pie empaquetado y lo rompían (segfault). Los tres paquetes Linux generados conservan ahora los hashes exactos del staging.
 
 ### Backend Rust y empaquetado (Ola C)
 

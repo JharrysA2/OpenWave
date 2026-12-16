@@ -1,11 +1,12 @@
 # Presupuesto de rendimiento — OpenWave
 
 > Contexto: **Tauri + Rust** (`src-tauri/`, vibrancy nativo del titleBar) +
-> **React/Vite** en **WebView2** + backend Python sidecar (8765).
-> Objetivo: consumo mínimo cuando la app no es foco u oculta; **estética
-> intacta** (Liquid Glass + blur + letras dinámicas) cuando es visible.
-> PC de bajos recursos jugando videojuegos de fondo ⇒ la app debe pesar lo
-> mínimo sin perder su look.
+> **React/Vite** en **WebView2** + backend Rust nativo (`openwave-backend`,
+> sidecar local en 8765; el backend Python de `backend/` queda como legado de
+> desarrollo). Objetivo: consumo mínimo cuando la app no es foco u oculta;
+> **estética intacta** (Liquid Glass + blur + letras dinámicas) cuando es
+> visible. PC de bajos recursos jugando videojuegos de fondo ⇒ la app debe
+> pesar lo mínimo sin perder su look.
 
 ## 1. `backdrop-filter` solo donde hay movimiento detrás o es modal; fondos pre-renderizados
 
@@ -1529,6 +1530,11 @@ subsistema:
   `asyncio.Process`).
 
 ## 12. Arranque y cierre del backend
+
+> Nota de estado: esta sección conserva las mediciones de la etapa Python
+> legado (import perezoso, `.pyc`, uvicorn). El backend empaquetado actual es
+> el binario Rust `openwave-backend`; las métricas vigentes están en
+> `docs/research/rust-backend/ola-d-hardening.md`.
 
 Objetivo: que la ventana no espere a un backend que todavía está importando
 `yt-dlp`, y que cerrar/abrir rápido no deje el puerto 8765 a medias.

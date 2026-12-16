@@ -1,4 +1,4 @@
-//! Rutas de caché: `GET /cache/stats` y `POST /cache/clear` (Ola B stub).
+//! Rutas de caché: `GET /cache/stats` y `POST /cache/clear`.
 
 use axum::extract::State;
 use axum::routing::{get, post};

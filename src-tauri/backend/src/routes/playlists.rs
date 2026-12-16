@@ -1,4 +1,4 @@
-//! Rutas de playlists (Ola B stub).
+//! Rutas de playlists.
 
 use axum::body::Bytes;
 use axum::extract::{Path, State};

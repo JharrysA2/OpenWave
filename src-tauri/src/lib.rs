@@ -301,12 +301,13 @@ fn log_app_handle(app: &tauri::AppHandle, mensaje: &str) {
     log_app_state(&app.state::<BackendState>(), mensaje);
 }
 
-/// Desactiva la composición por daños de WebKitGTK 2.54, que deja regiones sin repintar.
+/// Refuerza la desactivación de la composición por daños (también la aplica wry antes de cargar).
 #[cfg(target_os = "linux")]
 fn desactivar_composicion_por_danos(window: &tauri::WebviewWindow) {
-    const FEATURES: [&str; 2] = [
+    const FEATURES: [&str; 3] = [
         "UseDamagingInformationForCompositing",
         "PropagateDamagingInformation",
+        "UnifyDamagedRegions",
     ];
 
     let resultado = window.with_webview(|platform| {
@@ -326,7 +327,7 @@ fn desactivar_composicion_por_danos(window: &tauri::WebviewWindow) {
             }
         }
         eprintln!(
-            "[openwave] WebKit repintado completo: {}",
+            "[openwave] WebKit repintado completo (refuerzo): {}",
             if apagadas.is_empty() {
                 "no disponible".to_string()
             } else {

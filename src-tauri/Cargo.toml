@@ -56,3 +56,7 @@ windows = { version = "0.61", features = [
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
+
+# wry parcheado: aplica los ajustes de WebKitGTK antes de crear la WebView.
+[patch.crates-io]
+wry = { path = "vendor/wry" }

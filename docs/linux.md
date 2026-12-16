@@ -531,12 +531,17 @@ compositor) y el hover tampoco pinta. No hay crash ni error en los logs.
    aplicar `app-hidden`/`app-sleep` si la ventana Tauri sigue visible, pero
    WebKit puede seguir con la página oculta y no producir frames.
 
-**Fix (2026-12-15)**: se vuelven a apagar las dos mitades de la composición
-por daños de WebKit (`UseDamagingInformationForCompositing` y
-`PropagateDamagingInformation`) al crear la ventana: la instantánea móvil ya
-se había retirado y, con la composición por regiones activa, el scroll de las
-tarjetas volvía a quedarse con frames viejos. El player bar conserva su
-cristal normal (`backdrop-filter: blur(10px)` en capa de fondo separada).
+**Fix (2026-12-15)**: apagar las features de daños tarde, con la ventana ya
+creada, no bastaba: `LayerTreeHost` de WebKitGTK lee
+`UseDamagingInformationForCompositing`, `PropagateDamagingInformation` y
+`UnifyDamagedRegions` al construirse, así que el compositor en marcha seguía
+trabajando por regiones. Para corregirlo en origen, el proyecto incluye un wry
+parcheado (`src-tauri/vendor/wry`, enlazado con `[patch.crates-io]`) que
+desactiva las tres features en los `WebKitSettings` **antes** de construir la
+`WebView`; `lib.rs` conserva el refuerzo al crear la ventana. El repintado pasa
+a ser completo y se conservan Skia, el blur y las animaciones. El player bar
+mantiene su cristal normal (`backdrop-filter: blur(10px)` en capa de fondo
+separada).
 
 **Blindaje del scroll y portadas (2026-12-15):**
 

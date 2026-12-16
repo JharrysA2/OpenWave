@@ -6,6 +6,10 @@ proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/spec/v2.0.
 
 ## [Unreleased]
 
+### Corregido
+
+- **Interfaz Linux.** El compositor de WebKitGTK podía quedarse con frames antiguos en cualquier pantalla al repintar solo regiones dañadas (scroll, cambios de canción, apertura de paneles). Las tres optimizaciones de daños (`UseDamagingInformationForCompositing`, `PropagateDamagingInformation` y `UnifyDamagedRegions`) se desactivan ahora en los ajustes de WebKit antes de crear la WebView, donde el compositor las lee, en lugar de aplicarse tarde sobre la ventana ya cargada. Se mantiene el aspecto visual y el cristal.
+
 ## [1.4.0] - 2026-12-15
 
 ### Añadido

@@ -6,6 +6,8 @@ proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/spec/v2.0.
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-17
+
 ### Corregido
 
 - **Inicio de canciones en el backend Rust.** La extracción de audio deja de pedir el formato 18 (vídeo+audio) con los clientes por defecto y usa formatos solo-audio (`140` estándar/baja, `251` alta) con el cliente `visionos`, que expone URLs directas con rangos HTTP; si una URL recién extraída responde 403, se reintenta la extracción (hasta 3 refrescos) antes de caer a `yt-dlp -o -` (que además espera ~4 s impuestos por YouTube). También quita `--impersonate chrome` por defecto, prefiere Node 22+ (con QuickJS-ng como respaldo) y prueba primero el camino anónimo antes de `cookies.txt`. El primer `/stream/play` en frío pasa de ~8–12 s a ~3 s; la descarga automática en segundo plano y la caché de URLs siguen funcionando igual.
@@ -630,7 +632,8 @@ Primera versión pública y completa de OpenWave.
   con Host de su dominio). Sin cabecera Origin = cliente nativo, se
   permite.
 
-[Unreleased]: https://github.com/JharrysA2/OpenWave/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/JharrysA2/OpenWave/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/JharrysA2/OpenWave/releases/tag/v1.4.1
 [1.4.0]: https://github.com/JharrysA2/OpenWave/releases/tag/v1.4.0
 [1.3.2]: https://github.com/JharrysA2/OpenWave/releases/tag/v1.3.2
 [1.3.1]: https://github.com/JharrysA2/OpenWave/releases/tag/v1.3.1

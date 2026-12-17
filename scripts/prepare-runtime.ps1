@@ -60,7 +60,9 @@ $QjsUrl = "https://github.com/quickjs-ng/quickjs/releases/download/v$QjsVersion/
 $QjsSha256 = 'ff03398d74ea6e6bd3a8e58058f7003225abcac229d7d57775b7aaae812a49c7'
 
 $FfmpegVersion = '9.0.2'
-$FfmpegUrl = "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-$FfmpegVersion-essentials_build.zip"
+# Espejo en GitHub del mismo asset que publica gyan.dev (sha256 identico):
+# gyan.dev devuelve 503 con Retry-After en picos y rompia el release en CI.
+$FfmpegUrl = "https://github.com/GyanD/codexffmpeg/releases/download/$FfmpegVersion/ffmpeg-$FfmpegVersion-essentials_build.zip"
 $FfmpegSha256 = '60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba'
 
 $LicYtDlpUrl = "https://raw.githubusercontent.com/yt-dlp/yt-dlp/$YtDlpVersion/LICENSE"
@@ -120,11 +122,23 @@ function Get-PinnedFile([string]$url, [string]$dest, [string]$expectedSha, [stri
         $dir = Split-Path -Parent $dest
         if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
         Write-Host "  descargando $what ..."
-        try {
-            Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $dest -TimeoutSec 600
-        } catch {
-            if (Test-Path -LiteralPath $dest) { Remove-Item -Force -LiteralPath $dest }
-            throw "No se pudo descargar $what ($url): $($_.Exception.Message)"
+        $lastErr = $null
+        for ($attempt = 1; $attempt -le 3; $attempt++) {
+            try {
+                Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $dest -TimeoutSec 600
+                $lastErr = $null
+                break
+            } catch {
+                $lastErr = $_
+                if (Test-Path -LiteralPath $dest) { Remove-Item -Force -LiteralPath $dest }
+                if ($attempt -lt 3) {
+                    Write-Host "  fallo temporal ($($_.Exception.Message)); reintento $attempt/3"
+                    Start-Sleep -Seconds (3 * $attempt)
+                }
+            }
+        }
+        if ($lastErr) {
+            throw "No se pudo descargar $what ($url): $($lastErr.Exception.Message)"
         }
     }
     $actual = Get-Sha256 $dest

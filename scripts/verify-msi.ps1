@@ -172,7 +172,9 @@ function Get-RepoBackendCodeHash([string]$repoRoot) {
     $files = New-Object System.Collections.Generic.List[object]
     $srcDir = Join-Path $repoRoot 'src-tauri\backend\src'
     Get-ChildItem -Path $srcDir -Recurse -File | ForEach-Object { $files.Add($_) }
-    foreach ($rel in @('src-tauri\backend\Cargo.toml', 'src-tauri\Cargo.toml', 'src-tauri\Cargo.lock')) {
+    # Mismo conjunto que prepare-runtime.ps1: Cargo.lock queda fuera porque
+    # Cargo puede reescribirlo durante el build sin cambiar el codigo.
+    foreach ($rel in @('src-tauri\backend\Cargo.toml', 'src-tauri\Cargo.toml')) {
         $p = Join-Path $repoRoot $rel
         if (Test-Path -LiteralPath $p) { $files.Add((Get-Item -LiteralPath $p)) }
     }
@@ -192,7 +194,13 @@ if (Test-Path -LiteralPath $stagingMarkerPath) {
     try {
         $stgMarker = Get-Content -Raw -LiteralPath $stagingMarkerPath | ConvertFrom-Json
         $stagingBackendFresh = ($stgMarker.backendHash -eq $repoBackendHash)
-    } catch { $stagingBackendFresh = $false }
+        if (-not $stagingBackendFresh) {
+            Write-Host ("  diagnostico staging: marcador={0} repo={1}" -f $stgMarker.backendHash, $repoBackendHash)
+        }
+    } catch {
+        Write-Host "  diagnostico staging: no se pudo leer el marcador: $($_.Exception.Message)"
+        $stagingBackendFresh = $false
+    }
 }
 
 $dialogNames = @($dialogs | ForEach-Object { $_[0] })

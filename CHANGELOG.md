@@ -81,6 +81,10 @@ proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/spec/v2.0.
 
 ## Interno
 
+### Empaquetado (staging Windows)
+
+- **Gate de frescura del staging:** `prepare-runtime.ps1` y `verify-msi.ps1` excluyen `src-tauri/Cargo.lock` del hash del backend Rust porque Cargo puede reescribirlo durante el build en el runner sin que cambie el código empaquetado, lo que hacía fallar `verify-msi` en CI. El hash sigue cubriendo `src-tauri/backend/src`, `src-tauri/backend/Cargo.toml` y `src-tauri/Cargo.toml`; `prepare-runtime.sh` usa el mismo conjunto y se añade diagnóstico si el marcador y el repo no coinciden.
+
 ### Backend Rust (Ola D: hardening y verificación)
 
 - Añadidas pruebas de seguridad HTTP (LocalOnly/CORS/CSRF, path traversal en todas las rutas con `video_id`, rate limits por endpoint, SSRF de miniaturas), contrato de utilidades, concurrencia (descargas, precarga, streaming, vídeo y SQLite), migración desde base y `url_cache.json` de 1.4.0, cancelación de streaming, cierre con tareas activas, puerto ocupado y logs sin secretos; se desactiva el `ignore` de la prueba de árbol de procesos. Total del crate: 317 tests en verde, sin ignorados.

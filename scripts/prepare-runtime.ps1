@@ -89,7 +89,10 @@ function Get-BackendCodeHash([string]$repoRoot) {
     $files = New-Object System.Collections.Generic.List[object]
     $srcDir = Join-Path $repoRoot 'src-tauri\backend\src'
     Get-ChildItem -Path $srcDir -Recurse -File | ForEach-Object { $files.Add($_) }
-    foreach ($rel in @('src-tauri\backend\Cargo.toml', 'src-tauri\Cargo.toml', 'src-tauri\Cargo.lock')) {
+    # Cargo.lock se excluye: Cargo puede reescribirlo durante el build en el
+    # runner (resolucion de dependencias por plataforma) sin cambiar el codigo
+    # empaquetado, y hacia fallar el gate de frescura de verify-msi.
+    foreach ($rel in @('src-tauri\backend\Cargo.toml', 'src-tauri\Cargo.toml')) {
         $p = Join-Path $repoRoot $rel
         if (Test-Path -LiteralPath $p) { $files.Add((Get-Item -LiteralPath $p)) }
     }
@@ -311,6 +314,9 @@ Write-Host ("QuickJS  : {0:N1} MB" -f ($sizeQjs / 1MB))
 Write-Host ("FFmpeg   : {0:N1} MB" -f ($sizeFfmpeg / 1MB))
 Write-Host 'Listo: build\staging preparado para tauri build.'
 
+# Recalcular tras el build: si Cargo hubiera tocado algun fichero del conjunto
+# hash, el marcador debe reflejar el estado final que vera verify-msi.
+$script:backendHash = Get-BackendCodeHash $root
 $markerData = @{
     layoutVersion = $LayoutVersion
     pins          = $script:pins

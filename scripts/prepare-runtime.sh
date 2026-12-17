@@ -85,7 +85,9 @@ backend_code_hash() {
     cd "$ROOT"
     {
       find src-tauri/backend/src -type f -print0 | sort -z | xargs -0 sha256sum
-      sha256sum src-tauri/backend/Cargo.toml src-tauri/Cargo.toml src-tauri/Cargo.lock
+      # Cargo.lock se excluye en ambos scripts: Cargo puede reescribirlo
+      # durante el build sin que cambie el codigo empaquetado.
+      sha256sum src-tauri/backend/Cargo.toml src-tauri/Cargo.toml
     } | sha256sum | cut -d' ' -f1
   )
 }

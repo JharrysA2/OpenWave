@@ -83,7 +83,7 @@ proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/spec/v2.0.
 
 ### Empaquetado (staging Windows)
 
-- **Gate de frescura del staging:** `prepare-runtime.ps1` y `verify-msi.ps1` excluyen `src-tauri/Cargo.lock` del hash del backend Rust porque Cargo puede reescribirlo durante el build en el runner sin que cambie el código empaquetado, lo que hacía fallar `verify-msi` en CI. El hash sigue cubriendo `src-tauri/backend/src`, `src-tauri/backend/Cargo.toml` y `src-tauri/Cargo.toml`; `prepare-runtime.sh` usa el mismo conjunto y se añade diagnóstico si el marcador y el repo no coinciden.
+- **Gate de frescura del staging:** `prepare-runtime.ps1` y `verify-msi.ps1` normalizan CRLF→LF al hashear el código Rust (el checkout de Windows usa CRLF y `tauri build` reescribe `Cargo.toml` en LF) y excluyen `src-tauri/Cargo.lock`, que Cargo puede reescribir durante el build sin cambiar el código empaquetado; ambos hacían fallar `verify-msi` en CI. El hash sigue cubriendo `src-tauri/backend/src`, `src-tauri/backend/Cargo.toml` y `src-tauri/Cargo.toml`; `prepare-runtime.sh` usa el mismo conjunto y se añade diagnóstico si el marcador y el repo no coinciden.
 
 ### Backend Rust (Ola D: hardening y verificación)
 

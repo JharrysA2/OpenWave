@@ -168,6 +168,14 @@ if (Test-Path -LiteralPath $stagingBackend) {
 # el backend Rust), el MSI es fiel a un backend VIEJO y el check de arriba pasa.
 # Aqui se cierra la cadena: el hash de codigo del marcador .ready debe coincidir
 # con el del backend del repo (mismo algoritmo que prepare-runtime.ps1).
+# Hash de texto normalizado (CRLF -> LF), igual que prepare-runtime.ps1: el
+# checkout de Windows usa CRLF y tauri build puede reescribir Cargo.toml en LF.
+function Get-SourceSha256([string]$path) {
+    $text = [System.IO.File]::ReadAllText($path).Replace("`r`n", "`n")
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($text)
+    ([BitConverter]::ToString($sha.ComputeHash($bytes)) -replace '-', '').ToLower()
+}
 function Get-RepoBackendCodeHash([string]$repoRoot) {
     $files = New-Object System.Collections.Generic.List[object]
     $srcDir = Join-Path $repoRoot 'src-tauri\backend\src'
@@ -180,7 +188,7 @@ function Get-RepoBackendCodeHash([string]$repoRoot) {
     }
     $parts = foreach ($f in ($files | Sort-Object { ($_.FullName.Substring($repoRoot.Length).TrimStart('\')).ToLowerInvariant() })) {
         $rel = $f.FullName.Substring($repoRoot.Length).TrimStart('\').Replace('\', '/').ToLowerInvariant()
-        '{0} {1}' -f $rel, (Get-FileHash -Algorithm SHA256 -LiteralPath $f.FullName).Hash.ToLower()
+        '{0} {1}' -f $rel, (Get-SourceSha256 $f.FullName)
     }
     $sha = [System.Security.Cryptography.SHA256]::Create()
     $bytes = [System.Text.Encoding]::UTF8.GetBytes(($parts -join "`n"))

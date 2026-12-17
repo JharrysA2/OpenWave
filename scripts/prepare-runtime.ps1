@@ -84,6 +84,16 @@ function Get-Sha256([string]$path) {
     (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToLower()
 }
 
+# Hash de texto normalizado (CRLF -> LF): en Windows el checkout deja CRLF y
+# algunas herramientas (p. ej. tauri build sobre Cargo.toml) reescriben en LF;
+# el contenido es el mismo y no debe invalidar el staging.
+function Get-SourceSha256([string]$path) {
+    $text = [System.IO.File]::ReadAllText($path).Replace("`r`n", "`n")
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($text)
+    ([BitConverter]::ToString($sha.ComputeHash($bytes)) -replace '-', '').ToLower()
+}
+
 # Hash canonico del codigo Rust del backend (mismo algoritmo que verify-msi.ps1).
 function Get-BackendCodeHash([string]$repoRoot) {
     $files = New-Object System.Collections.Generic.List[object]
@@ -98,7 +108,7 @@ function Get-BackendCodeHash([string]$repoRoot) {
     }
     $parts = foreach ($f in ($files | Sort-Object { ($_.FullName.Substring($repoRoot.Length).TrimStart('\')).ToLowerInvariant() })) {
         $rel = $f.FullName.Substring($repoRoot.Length).TrimStart('\').Replace('\', '/').ToLowerInvariant()
-        '{0} {1}' -f $rel, (Get-Sha256 $f.FullName)
+        '{0} {1}' -f $rel, (Get-SourceSha256 $f.FullName)
     }
     $sha = [System.Security.Cryptography.SHA256]::Create()
     $bytes = [System.Text.Encoding]::UTF8.GetBytes(($parts -join "`n"))
